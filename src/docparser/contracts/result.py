@@ -1,0 +1,78 @@
+"""What a run returns for a document."""
+
+from decimal import Decimal
+from enum import StrEnum
+from typing import Literal
+
+from docparser.contracts.base import Model
+from docparser.contracts.candidate import Candidate
+from docparser.contracts.values import FieldType, Value
+
+
+class Color(StrEnum):
+    green = "green"
+    yellow = "yellow"
+    red = "red"
+    grey = "grey"
+
+
+class Reason(StrEnum):
+    confirmed = "confirmed"
+    likely = "likely"
+    readings_disagree = "readings_disagree"
+    document_does_not_add_up = "document_does_not_add_up"
+    not_in_document = "not_in_document"
+
+
+class Step(StrEnum):
+    native = "native"
+    ocr = "ocr"
+    rules = "rules"
+    ai_text = "ai_text"
+    ai_vision = "ai_vision"
+    checks = "checks"
+
+
+class PathStep(Model):
+    step: Step
+    status: Literal["used", "skipped", "failed"]
+    detail: str | None = None
+
+
+class CheckResult(Model):
+    check: str
+    passed: bool
+    detail: str
+
+
+class Confidence(Model):
+    """Measured rate at which values with this evidence pattern were right."""
+
+    rate: float
+    support: int
+    pattern: str
+
+
+class FieldResult(Model):
+    field: str
+    type: FieldType
+    value: Value
+    raw: str | None = None
+    color: Color | None = None
+    reason: Reason | None = None
+    confidence: Confidence | None = None
+    candidates: list[Candidate] = []
+    path: list[PathStep] = []
+    checks: list[CheckResult] = []
+
+
+class RunResult(Model):
+    run_id: str
+    document_id: str
+    document_type: str
+    schema_id: str
+    system: str
+    fields: dict[str, FieldResult]
+    cost_usd: Decimal = Decimal(0)
+    ms: int = 0
+    error: str | None = None

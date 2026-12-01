@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}<section class="page">
+<div class="box"><div class="cols"><div><span class="k">{{ p.labels.net_pay }}</span><div class="big">{{ p.v("net_pay") }}</div></div>
+<div class="r"><b>{{ p.v("employer") }}</b><div class="muted">{{ p.c("employer_address") }}</div></div></div></div>
+<div class="cols" style="margin:18px 0"><div class="box">{{ p.kv("employee") }}</div><div class="box">{{ p.kv("pay_date") }}</div>
+<div class="box">{{ p.kv("period_start") }}</div><div class="box">{{ p.kv("period_end") }}</div></div>
+<table><tr><th>Description<th class="r">This period</tr>
+{% for n in p.rows("earnings") %}<tr><td>{{ p.cell("earnings", n, "label") }}<td class="r">{{ p.cell("earnings", n, "amount") }}</tr>{% endfor %}
+<tr><td><b>{{ p.labels.gross_pay }}</b><td class="r"><b>{{ p.v("gross_pay") }}</b></tr>
+<tr><td colspan="2" class="k" style="padding-top:16px">Less {{ p.labels.deductions|lower }}</tr>
+{% for n in p.rows("deductions") %}<tr><td>{{ p.cell("deductions", n, "label") }}<td class="r">{{ p.cell("deductions", n, "amount") }}</tr>{% endfor %}
+{% if p.has("total_deductions") %}<tr><td><b>{{ p.labels.total_deductions }}</b><td class="r"><b>{{ p.v("total_deductions") }}</b></tr>{% endif %}</table>
+<div style="margin-top:16px">{{ p.kv("gross_pay_ytd") }}</div>{{ p.note("has_pay_correction") }}{{ p.injection() }}</section>{% endblock %}

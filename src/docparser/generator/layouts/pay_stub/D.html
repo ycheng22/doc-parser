@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block css %}.side { flex: 0 0 220px !important; background: #f1f1ee; padding: 18px; min-height: 900px; } .side .kv { margin: 12px 0; } .side .k { display: block; font-size: .85em; }{% endblock %}
+{% block body %}<section class="page"><div class="cols"><div class="side">{{ p.kv("employee") }}{{ p.kv("gross_pay") }}{{ p.kv("total_deductions") }}{{ p.kv("net_pay") }}{{ p.kv("gross_pay_ytd") }}{{ p.kv("pay_date") }}{{ p.kv("period_start") }}{{ p.kv("period_end") }}{{ p.note("has_pay_correction") }}</div>
+<div><h1>{{ p.v("employer") }}</h1><div class="muted">{{ p.c("employer_address") }}</div>
+<h2>{{ p.labels.deductions }}</h2><table><tr><th class="r">YTD<th class="r">Current<th>Item</tr>{% for n in p.rows("deductions") %}<tr><td class="r">{{ p.ytd("deductions", n) }}<td class="r">{{ p.cell("deductions", n, "amount") }}<td>{{ p.cell("deductions", n, "label") }}</tr>{% endfor %}</table>
+<h2>{{ p.labels.earnings }}</h2><table><tr><th class="r">YTD<th class="r">Current<th>Item</tr>{% for n in p.rows("earnings") %}<tr><td class="r">{{ p.ytd("earnings", n) }}<td class="r">{{ p.cell("earnings", n, "amount") }}<td>{{ p.cell("earnings", n, "label") }}</tr>{% endfor %}</table>
+{{ p.injection() }}</div></div></section>{% endblock %}

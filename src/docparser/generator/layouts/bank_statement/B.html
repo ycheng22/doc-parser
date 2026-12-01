@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}{% for rows in p.pages("transactions", 22) %}<section class="page">
+{% if loop.first %}<div class="bar"><b>{{ p.v("bank") }}</b> &nbsp; Account ending in {{ p.v("account_last4") }}</div>
+<p>{{ p.c("holder") }}, {{ p.c("address") }}</p><p>Statement period {{ p.v("period_start") }} through {{ p.v("period_end") }}</p>
+<table style="width:60%">{% for f in ["opening_balance", "total_credits", "total_debits", "closing_balance"] %}{% if p.has(f) %}<tr><td>{{ p.labels[f] }}<td class="r">{{ p.v(f) }}</tr>{% endif %}{% endfor %}</table>{% endif %}
+<h2>{{ p.labels.transactions }}</h2><table><tr><th>Date<th>Details<th class="r">Money out<th class="r">Money in</tr>
+{% for n in rows %}{% set a = p.cell("transactions", n, "amount", absolute=True) %}<tr><td>{{ p.cell("transactions", n, "date") }}<td>{{ p.cell("transactions", n, "description") }}<td class="r">{% if p.is_out(n) %}{{ a }}{% endif %}<td class="r">{% if not p.is_out(n) %}{{ a }}{% endif %}</tr>{% endfor %}</table>
+{% if loop.last %}{{ p.note("overdraft_fee_charged") }}{{ p.injection() }}{% endif %}</section>{% endfor %}{% endblock %}

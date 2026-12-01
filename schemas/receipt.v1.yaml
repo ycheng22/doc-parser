@@ -1,0 +1,48 @@
+id: receipt
+version: 1
+title: Receipt
+keywords: [receipt, subtotal, tax, tip, total, thank you, cashier]
+fields:
+  - name: merchant
+    type: text
+    question: Which store or restaurant issued the receipt?
+    labels: [Merchant, Store, Sold by]
+    required: true
+  - name: date
+    type: date
+    question: On what date was the purchase made?
+    labels: [Date, Purchase date, Sale date]
+    required: true
+  - name: items
+    type: table
+    question: Which items were bought, with the line amount for each?
+    labels: [Items, Description, Order]
+    columns:
+      - {name: label, type: text}
+      - {name: amount, type: money}
+  - name: subtotal
+    type: money
+    question: What is the subtotal before tax and tip?
+    labels: [Subtotal, Sub-total, Items total]
+  - name: tax
+    type: money
+    question: How much tax was charged?
+    labels: [Tax, Sales tax, Tax amount]
+  - name: tip
+    type: money
+    question: How much tip was added?
+    labels: [Tip, Gratuity, Tip amount]
+  - name: total
+    type: money
+    question: What total was paid?
+    labels: [Total, Amount paid, Grand total]
+    required: true
+  - name: returnable
+    type: yes_no
+    question: Can the purchase be returned? UNKNOWN if the document does not say.
+    semantic: true
+checks:
+  - use: sum_equals
+    args: {parts: [items.amount], total: subtotal}
+  - use: sum_equals
+    args: {parts: [subtotal, tax, tip], total: total}

@@ -1,0 +1,57 @@
+id: bank_statement
+version: 1
+title: Bank statement
+keywords: [bank statement, account statement, opening balance, closing balance, deposits, withdrawals, statement period]
+fields:
+  - name: bank
+    type: text
+    question: Which bank issued the statement?
+    labels: [Bank, Issued by, Institution]
+    required: true
+  - name: account_last4
+    type: text
+    question: What are the last four digits of the account number (digits only)?
+    labels: [Account, Account number, Account ending in]
+  - name: period_start
+    type: date
+    question: What is the first day of the statement period?
+    labels: [Period start, Statement from, From]
+  - name: period_end
+    type: date
+    question: What is the last day of the statement period?
+    labels: [Period end, Statement to, Through]
+  - name: opening_balance
+    type: money
+    question: What is the balance at the start of the period?
+    labels: [Opening balance, Beginning balance, Previous balance]
+    required: true
+  - name: closing_balance
+    type: money
+    question: What is the balance at the end of the period?
+    labels: [Closing balance, Ending balance, New balance]
+    required: true
+  - name: total_credits
+    type: money
+    question: What is the total of money in, as a positive number?
+    labels: [Total credits, Total deposits, Money in]
+  - name: total_debits
+    type: money
+    question: What is the total of money out, as a positive number?
+    labels: [Total debits, Total withdrawals, Money out]
+  - name: transactions
+    type: table
+    question: List every transaction in order. Money out is negative, money in is positive.
+    labels: [Transactions, Account activity, Activity]
+    columns:
+      - {name: date, type: date}
+      - {name: description, type: text}
+      - {name: amount, type: money}
+  - name: overdraft_fee_charged
+    type: yes_no
+    question: Was an overdraft or insufficient-funds fee charged in this period? UNKNOWN if the document does not say.
+    semantic: true
+checks:
+  - use: balance_equals
+    args: {opening: opening_balance, changes: transactions.amount, closing: closing_balance}
+  - use: date_order
+    args: {dates: [period_start, period_end]}

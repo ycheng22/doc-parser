@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}{% for rows in p.pages("transactions", 24) %}<section class="page mono">
+{% if loop.first %}<div class="c"><b>{{ p.v("bank") }}</b></div><p>Dear {{ p.c("holder") }},</p>
+<p>This is the activity for your account ending {{ p.v("account_last4") }} from {{ p.v("period_start") }} to {{ p.v("period_end") }}.
+{% if p.has("opening_balance") %}You started with {{ p.v("opening_balance") }}.{% endif %} {% if p.has("total_credits") %}We added {{ p.v("total_credits") }}.{% endif %} {% if p.has("total_debits") %}You spent {{ p.v("total_debits") }}.{% endif %} You ended with {{ p.v("closing_balance") }}.</p>{% endif %}<hr>
+{% for n in rows %}<div class="lead">{{ p.cell("transactions", n, "date") }} &nbsp; {{ p.cell("transactions", n, "description") }}<i></i>{{ p.cell("transactions", n, "amount") }}</div>{% endfor %}<hr>
+{% if loop.last %}{{ p.note("overdraft_fee_charged") }}{{ p.injection() }}{% endif %}</section>{% endfor %}{% endblock %}

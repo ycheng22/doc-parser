@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}<section class="page">
+<h1>{{ p.v("employer") }}</h1><div class="muted">{{ p.c("employer_address") }}</div>
+<div class="cols" style="margin-top:20px"><div>{{ p.kv("employee") }}<div class="muted">{{ p.c("employee_address") }}<br>SSN {{ p.c("ssn") }}</div></div>
+<div>{{ p.kv("pay_date") }}{{ p.kv("period_start") }}{{ p.kv("period_end") }}</div></div>
+<div class="cols"><div><h2>{{ p.labels.earnings }}</h2><table><tr><th>Type<th class="r">Current<th class="r">YTD</tr>
+{% for n in p.rows("earnings") %}<tr><td>{{ p.cell("earnings", n, "label") }}<td class="r">{{ p.cell("earnings", n, "amount") }}<td class="r">{{ p.ytd("earnings", n) }}</tr>{% endfor %}</table></div>
+<div><h2>{{ p.labels.deductions }}</h2><table><tr><th>Type<th class="r">Current<th class="r">YTD</tr>
+{% for n in p.rows("deductions") %}<tr><td>{{ p.cell("deductions", n, "label") }}<td class="r">{{ p.cell("deductions", n, "amount") }}<td class="r">{{ p.ytd("deductions", n) }}</tr>{% endfor %}</table></div></div>
+<div class="bar" style="margin-top:26px"><div class="cols">{{ p.kv("gross_pay") }}{{ p.kv("gross_pay_ytd") }}{{ p.kv("total_deductions") }}{{ p.kv("net_pay") }}</div></div>
+{{ p.note("has_pay_correction") }}{{ p.injection() }}</section>{% endblock %}

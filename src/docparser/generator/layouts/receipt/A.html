@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block body %}<section class="page desk"><div class="strip mono"><div class="c"><b>{{ p.v("merchant") }}</b><br>{{ p.v("date") }} {{ p.c("time") }}</div><hr>
+{% for n in p.rows("items") %}<div class="lead">{{ p.cell("items", n, "label") }}<i style="border:0"></i>{{ p.cell("items", n, "amount") }}</div>{% endfor %}<hr>
+{% for f in ["subtotal", "tax", "tip", "total"] %}{% if p.has(f) %}<div class="lead">{{ p.labels[f] }}<i style="border:0"></i>{{ p.v(f) }}</div>{% endif %}{% endfor %}<hr>
+<div class="c">REG {{ p.c("register") }}<br>Thank you!</div>{{ p.note("returnable") }}{{ p.injection() }}</div></section>{% endblock %}

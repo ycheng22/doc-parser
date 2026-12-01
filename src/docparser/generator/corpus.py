@@ -1,0 +1,165 @@
+"""Build the generated document set and its answer keys."""
+
+import hashlib
+import io
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from random import Random
+
+import pypdfium2
+from PIL import Image
+
+from docparser.contracts.locations import Location
+from docparser.contracts.truth import Format, Split, Truth, TruthField
+from docparser.generator.bank_statement import bank_statements
+from docparser.generator.degrade import degrade, move_box
+from docparser.generator.households import DocData, make_household
+from docparser.generator.html import LAYOUTS, to_html
+from docparser.generator.pay_stub import pay_stubs
+from docparser.generator.planted import KINDS, plant
+from docparser.generator.receipt import receipts
+from docparser.generator.render import Renderer, clean_pdf
+from docparser.generator.sheets import to_csv, to_xlsx
+
+FORMATS: dict[str, list[Format]] = {
+    "pay_stub": ["pdf", "scan"],
+    "bank_statement": ["pdf", "xlsx", "csv"],
+    "receipt": ["photo"],
+}
+SPLIT: dict[str, Split] = {"A": "dev", "B": "dev", "C": "calibration", "D": "calibration", "E": "test"}
+EXTENSION = {"pdf": "pdf", "scan": "pdf", "photo": "jpg", "xlsx": "xlsx", "csv": "csv"}
+_PDFIUM = threading.Lock()  # PDFium crashes when used from two threads
+TRANSACTIONS_ONLY_CSV = {"C", "D"}
+
+
+def _documents(seed: int, layout: str) -> Iterator[DocData]:
+    """Endless documents from households used by this layout only."""
+    n = seed * 1000 + LAYOUTS.index(layout) * 100_000_000
+    while True:
+        household = make_household(n)
+        stubs, bought = pay_stubs(household, 6), receipts(household, 8)
+        yield from stubs + bought + bank_statements(household, stubs, bought, 3)
+        n += 1
+
+
+def _allowed_problems(document_type: str, file_format: str, layout: str) -> list[str]:
+    kinds = list(KINDS[document_type])
+    if file_format == "csv":
+        kinds.remove("injection_hidden")
+        if layout in TRANSACTIONS_ONLY_CSV:
+            kinds = ["duplicate_row"]
+    return kinds
+
+
+def _pages_to_pdf(images: list[Image.Image]) -> bytes:
+    out = io.BytesIO()
+    images[0].save(out, "PDF", save_all=True, append_images=images[1:], resolution=200, quality=80)
+    return clean_pdf(out.getvalue())
+
+
+def _make(
+    doc: DocData, file_format: str, layout: str, rng: Random, renderer: Renderer
+) -> tuple[bytes, dict[str, list[Location]], int]:
+    if file_format in {"xlsx", "csv"}:
+        data, places = (to_xlsx if file_format == "xlsx" else to_csv)(doc, layout, rng)
+        return data, places, 1
+    made = renderer.render(to_html(doc, layout, rng))
+    if file_format == "pdf":
+        return made.pdf, dict(made.boxes), len(made.pages)
+    images, matrices, sizes = [], [], []
+    for png in made.pages:
+        with Image.open(io.BytesIO(png)) as opened:
+            sizes.append(opened.size)
+        image, matrix = degrade(png, file_format, rng)
+        images.append(image)
+        matrices.append(matrix)
+    places = {
+        name: [move_box(b, matrices[b.page - 1], sizes[b.page - 1], images[b.page - 1].size) for b in boxes]
+        for name, boxes in made.boxes.items()
+    }
+    if file_format == "scan":
+        return _pages_to_pdf(images), places, len(images)
+    if len(images) != 1:
+        raise ValueError("a photo holds one page")
+    out = io.BytesIO()
+    images[0].save(out, "JPEG", quality=80)
+    return out.getvalue(), places, 1
+
+
+def _truth_fields(
+    doc: DocData, places: dict[str, list[Location]], *, optional: bool
+) -> dict[str, TruthField]:
+    """Truth is what the file prints. Only spreadsheet variants may leave fields out."""
+    found = {}
+    for name, value in doc.fields.items():
+        locations = list(places.get(name, []))
+        if isinstance(value, list):
+            locations = [loc for key, locs in places.items() if key.startswith(f"{name}.") for loc in locs]
+        elif row := doc.row_answers.get(name):
+            locations += [loc for key, locs in places.items() if key.startswith(f"{row}.") for loc in locs]
+        if value is not None and value != "UNKNOWN" and not locations:
+            if not optional:
+                raise ValueError(f"{doc.document_type}: {name} was not printed")
+            value = "UNKNOWN" if value in {"YES", "NO"} else None
+        found[name] = TruthField(value=value, locations=locations)
+    return found
+
+
+def build_corpus(seed: int, per_cell: int, out: Path) -> int:
+    truths: list[Truth] = []
+    with Renderer() as renderer:
+        for layout in LAYOUTS:
+            waiting = {(t, f): per_cell for t, formats in FORMATS.items() for f in formats}
+            for doc in _documents(seed, layout):
+                file_format = next(
+                    (f for f in FORMATS[doc.document_type] if waiting[doc.document_type, f]), None
+                )
+                if file_format is None:
+                    if not any(waiting.values()):
+                        break
+                    continue
+                waiting[doc.document_type, file_format] -= 1
+                n = per_cell - waiting[doc.document_type, file_format] - 1
+                rng = Random(f"{seed}:{doc.document_type}:{file_format}:{layout}:{n}")
+                doc = plant(doc, rng, _allowed_problems(doc.document_type, file_format, layout))
+                data, places, pages = _make(doc, file_format, layout, rng, renderer)
+                path = Path(doc.document_type) / file_format / layout / f"{n:03}.{EXTENSION[file_format]}"
+                (out / path).parent.mkdir(parents=True, exist_ok=True)
+                (out / path).write_bytes(data)
+                truths.append(
+                    Truth(
+                        document_id=hashlib.sha256(data).hexdigest(),
+                        file=path.as_posix(),
+                        document_type=doc.document_type,
+                        format=file_format,
+                        layout=layout,
+                        split=SPLIT[layout],
+                        household=doc.household,
+                        pages=pages,
+                        fields=_truth_fields(doc, places, optional=file_format in {"xlsx", "csv"}),
+                        planted=doc.planted,
+                    )
+                )
+    truths.sort(key=lambda t: t.file)
+    lines = [t.model_dump_json() for t in truths]
+    (out / "manifest.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(truths)
+
+
+def read_manifest(corpus: Path) -> list[Truth]:
+    lines = (corpus / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    return [Truth.model_validate_json(line) for line in lines]
+
+
+def page_images(file: Path, dpi: int = 150) -> list[Image.Image]:
+    """Every page of a PDF or image file, as RGB."""
+    if file.suffix.lower() != ".pdf":
+        with Image.open(file) as opened:
+            return [opened.convert("RGB")]
+    with _PDFIUM:
+        pdf = pypdfium2.PdfDocument(file)
+        try:
+            return [page.render(scale=dpi / 72).to_pil().convert("RGB") for page in pdf]
+        finally:
+            pdf.close()

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}<section class="page mono">
+{% macro line(label, value) %}{% if value %}<div class="lead">{{ label }}<i></i>{{ value }}</div>{% endif %}{% endmacro %}
+<div class="c"><b>{{ p.v("employer") }}</b><br>EARNINGS STATEMENT</div><hr>
+{% for f in ["employee", "pay_date", "period_start", "period_end"] %}{{ line(p.labels[f], p.v(f)) }}{% endfor %}<hr>
+{{ p.labels.earnings|upper }}{% for n in p.rows("earnings") %}{{ line(p.cell("earnings", n, "label"), p.cell("earnings", n, "amount")) }}{% endfor %}<br>
+{{ p.labels.deductions|upper }}{% for n in p.rows("deductions") %}{{ line(p.cell("deductions", n, "label"), p.cell("deductions", n, "amount")) }}{% endfor %}<hr>
+{% for f in ["gross_pay_ytd", "gross_pay", "total_deductions", "net_pay"] %}{{ line(p.labels[f], p.v(f)) }}{% endfor %}<hr>
+{{ p.note("has_pay_correction") }}<div class="muted">{{ p.c("employee_address") }} / {{ p.c("ssn") }}</div>{{ p.injection() }}</section>{% endblock %}

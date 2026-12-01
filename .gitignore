@@ -1,0 +1,21 @@
+.superpowers/
+.playwright-mcp/
+.archify/
+
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# never published
+data/external/
+data/private/
+runs/
+
+.venv/
+node_modules/
+__pycache__/
+
+data/generated/

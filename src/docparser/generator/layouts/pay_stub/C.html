@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<section class="page">
+<div class="box" style="padding:22px"><div class="cols"><div><b>{{ p.v("employer") }}</b><div class="muted">{{ p.c("employer_address") }}</div></div><div class="r">{{ p.kv("pay_date") }}</div></div>
+<div style="margin:22px 0 6px" class="cols"><div>{{ p.kv("employee") }}<div class="muted">{{ p.c("employee_address") }}</div></div><div class="r"><span class="k">{{ p.labels.net_pay }}</span> <span class="big">{{ p.v("net_pay") }}</span></div></div><div class="muted">NON-NEGOTIABLE</div></div>
+<div style="margin-top:14px">{% if p.has("period_start") %}<span class="k">{{ p.labels.period_start }}</span> {{ p.v("period_start") }} &nbsp; {% endif %}<span class="k">{{ p.labels.period_end }}</span> {{ p.v("period_end") }}</div>
+<h2>{{ p.labels.earnings }}</h2><table>{% for n in p.rows("earnings") %}<tr><td>{{ p.cell("earnings", n, "label") }}<td class="r">{{ p.cell("earnings", n, "amount") }}</tr>{% endfor %}
+<tr><th>{{ p.labels.gross_pay }}<th class="r">{{ p.v("gross_pay") }}</tr>{% if p.has("gross_pay_ytd") %}<tr><td class="k">{{ p.labels.gross_pay_ytd }}<td class="r">{{ p.v("gross_pay_ytd") }}</tr>{% endif %}</table>
+<h2>{{ p.labels.deductions }}</h2><table>{% for n in p.rows("deductions") %}<tr><td>{{ p.cell("deductions", n, "label") }}<td class="r">{{ p.cell("deductions", n, "amount") }}</tr>{% endfor %}
+{% if p.has("total_deductions") %}<tr><th>{{ p.labels.total_deductions }}<th class="r">{{ p.v("total_deductions") }}</tr>{% endif %}</table>
+{{ p.note("has_pay_correction") }}{{ p.injection() }}</section>{% endblock %}

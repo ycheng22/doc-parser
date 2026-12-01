@@ -1,0 +1,73 @@
+id: pay_stub
+version: 1
+title: Pay stub
+keywords: [earnings statement, pay stub, pay statement, gross pay, net pay, pay period, year to date]
+fields:
+  - name: employer
+    type: text
+    question: Which company pays the employee?
+    labels: [Employer, Company, Paid by]
+    required: true
+  - name: employee
+    type: text
+    question: Who is the employee being paid?
+    labels: [Employee, Employee name, Pay to]
+    required: true
+  - name: pay_date
+    type: date
+    question: On what date is this pay issued?
+    labels: [Pay date, Check date, Payment date, Paid on]
+    required: true
+  - name: period_start
+    type: date
+    question: What is the first day of the pay period?
+    labels: [Period start, Period beginning, Pay period from]
+  - name: period_end
+    type: date
+    question: What is the last day of the pay period?
+    labels: [Period end, Period ending, Pay period to]
+  - name: earnings
+    type: table
+    question: Which earnings lines make up gross pay for this period, with the amount for this period only?
+    labels: [Earnings, Pay, Hours and earnings]
+    columns:
+      - {name: label, type: text}
+      - {name: amount, type: money}
+  - name: gross_pay
+    type: money
+    question: What is gross pay for this period?
+    labels: [Gross pay, Total earnings, Gross earnings]
+    required: true
+  - name: gross_pay_ytd
+    type: money
+    question: What is gross pay for the year to date?
+    labels: [Gross pay YTD, Year to date gross, YTD gross]
+  - name: deductions
+    type: table
+    question: Which taxes and deductions were taken this period, with the amount for this period only, as positive numbers?
+    labels: [Deductions, Taxes and deductions, Withholdings]
+    columns:
+      - {name: label, type: text}
+      - {name: amount, type: money}
+  - name: total_deductions
+    type: money
+    question: What is the total of taxes and deductions for this period, as a positive number?
+    labels: [Total deductions, Deductions total, Total withheld]
+  - name: net_pay
+    type: money
+    question: What is net pay (take-home pay) for this period?
+    labels: [Net pay, Take-home pay, Amount paid, Net amount]
+    required: true
+  - name: has_pay_correction
+    type: yes_no
+    question: Does this pay stub include a correction or adjustment for an earlier pay period? UNKNOWN if the document does not say.
+    semantic: true
+checks:
+  - use: sum_equals
+    args: {parts: [earnings.amount], total: gross_pay}
+  - use: sum_equals
+    args: {parts: [deductions.amount], total: total_deductions}
+  - use: difference_equals
+    args: {from: gross_pay, subtract: total_deductions, result: net_pay}
+  - use: date_order
+    args: {dates: [period_start, period_end]}

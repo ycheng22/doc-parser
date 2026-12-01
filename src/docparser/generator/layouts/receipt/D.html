@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block body %}<section class="page desk"><div class="strip" style="width:560px"><div class="bar cols"><b>{{ p.v("merchant") }}</b><div class="r">{{ p.v("date") }}</div></div>
+<div class="cols" style="margin-top:14px"><div>{% for n in p.rows("items") %}<div class="kv">{{ p.cell("items", n, "amount") }} &nbsp; {{ p.cell("items", n, "label") }}</div>{% endfor %}</div>
+<div class="box">{{ p.kv("subtotal") }}{{ p.kv("tax") }}{{ p.kv("tip") }}<hr>{{ p.kv("total") }}</div></div>{{ p.note("returnable") }}{{ p.injection() }}</div></section>{% endblock %}
