@@ -14,6 +14,7 @@ from docparser.contracts.locations import Location
 from docparser.contracts.truth import Difficulty, Format, Split, Truth, TruthField
 from docparser.generator.bank_statement import bank_statements
 from docparser.generator.degrade import degrade, move_box
+from docparser.generator.documents import to_docx, to_html_file, to_markdown
 from docparser.generator.handwriting import pen_marks
 from docparser.generator.hard import harden_all
 from docparser.generator.households import DocData, make_household
@@ -26,9 +27,9 @@ from docparser.generator.sheets import to_csv, to_xlsx
 from docparser.generator.text_formats import to_json, to_xml
 
 FORMATS: dict[str, list[Format]] = {
-    "pay_stub": ["pdf", "scan"],
+    "pay_stub": ["pdf", "scan", "docx", "html"],
     "bank_statement": ["pdf", "xlsx", "csv", "json", "xml"],
-    "receipt": ["photo"],
+    "receipt": ["photo", "html", "md"],
 }
 SPLIT: dict[str, Split] = {"A": "dev", "B": "dev", "C": "calibration", "D": "calibration", "E": "test"}
 EXTENSION = {
@@ -95,6 +96,10 @@ def _make(
     if file_format in STRUCTURED:
         writer = {"xlsx": to_xlsx, "csv": to_csv, "json": to_json, "xml": to_xml}[file_format]
         data, places = writer(doc, layout, rng)
+        return data, places, 1
+    if file_format in {"docx", "html", "md"}:
+        writer = {"docx": to_docx, "html": to_html_file, "md": to_markdown}[file_format]
+        data, places = writer(doc, layout, rng, difficulty)
         return data, places, 1
     made = renderer.render(to_html(doc, layout, rng, difficulty))
     if file_format == "pdf":
