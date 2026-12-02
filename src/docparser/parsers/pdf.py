@@ -21,7 +21,7 @@ import pypdfium2
 import pypdfium2.raw as pdfium_c
 
 from docparser.contracts.document import Block, CanonicalDocument, Table
-from docparser.intake.inspect import Inspected
+from docparser.intake.inspect import MAX_PIXELS, Inspected
 from docparser.ocr.engine import ENGINE_ID
 from docparser.parsers.layout import build_page
 from docparser.parsers.ocr import RENDER_DPI as OCR_DPI
@@ -87,7 +87,7 @@ def _ink_and_invisible(path, index: int) -> tuple[np.ndarray, float]:
         document = pypdfium2.PdfDocument(path)
         try:
             page = document[index]
-            image = page.render(scale=RENDER_DPI / 72, grayscale=True).to_numpy()
+            image = page.render(scale=_scale(page, RENDER_DPI), grayscale=True).to_numpy()
             modes = [
                 pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw)
                 for obj in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_TEXT,))
@@ -103,14 +103,21 @@ def _render(path, index: int) -> np.ndarray:
     with LOCK:
         document = pypdfium2.PdfDocument(path)
         try:
-            image = document[index].render(scale=OCR_DPI / 72).to_numpy()
+            image = document[index].render(scale=_scale(document[index], OCR_DPI)).to_numpy()
         finally:
             document.close()
     return np.ascontiguousarray(image[..., :3])
 
 
-def _has_ink(word: dict, ink) -> bool:
-    scale = RENDER_DPI / 72
+def _scale(page, dpi: int) -> float:
+    """Pixels per point at `dpi`, lowered so the render stays under the intake image limit: a PDF page may be
+    200 inches wide, which at 300 DPI would need gigabytes."""
+    points = float(page.get_width()) * float(page.get_height())
+    return min(dpi / 72, (MAX_PIXELS / max(points, 1.0)) ** 0.5)
+
+
+def _has_ink(word: dict, ink, page_width: float) -> bool:
+    scale = ink.shape[1] / page_width  # the render's own pixels per point
     height, width = ink.shape[:2]
     x0, x1 = max(0, int(word["x0"] * scale)), min(width, int(word["x1"] * scale) + 1)
     y0, y1 = max(0, int(word["top"] * scale)), min(height, int(word["bottom"] * scale) + 1)
@@ -124,8 +131,8 @@ def _ocr_reason(page, visible: list[dict], invisible_share: float) -> str | None
     characters = [c["text"] for c in page.chars if c["text"].strip()]
     garbled = sum(_garbled(c) for c in characters)
     area = float(page.width) * float(page.height)
-    page_sized = any(_area(i) >= PAGE_SIZED_IMAGE * area for i in page.images)
-    if page_sized and characters and invisible_share >= INVISIBLE_SHARE:
+    imaged = sum(_area(i) for i in page.images) >= PAGE_SIZED_IMAGE * area  # one image, or strips and tiles
+    if page.images and characters and invisible_share >= INVISIBLE_SHARE and imaged:
         return "searchable scan"
     if not visible and page.images:
         return "image only"
@@ -170,7 +177,7 @@ def parse_pdf(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
             fills = [r for r in page.rects if r.get("fill")]
             ink, invisible_share = _ink_and_invisible(inspected.path, number - 1)
             for word in words:
-                word["hidden"] = _is_hidden(word, fills, width, height) or not _has_ink(word, ink)
+                word["hidden"] = _is_hidden(word, fills, width, height) or not _has_ink(word, ink, width)
             visible = [w for w in words if not w["hidden"]]
             reason = _ocr_reason(page, visible, invisible_share)
             if reason is not None:

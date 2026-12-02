@@ -146,8 +146,8 @@ FUZZY_LETTERS = 6
 
 
 def _near_label(text: str, labels: list[tuple[str, FieldSpec]]) -> tuple[str, FieldSpec, str] | None:
-    """A label one edit away from the first words of an OCR cell, longest label first. When the same words are as
-    near to a longer label, nothing is guessed."""
+    """A label one edit away from the first words of an OCR cell, longest label first. When the same words are
+    as near to a label of another field, nothing is guessed."""
     tokens = text.split()
     for label, field in labels:
         wanted = words(label)
@@ -159,8 +159,8 @@ def _near_label(text: str, labels: list[tuple[str, FieldSpec]]) -> tuple[str, Fi
         if found is None:
             continue
         start = words(" ".join(tokens[:found]))
-        if any(len(o) > len(label) and _edits(start, words(o)) <= 1 for o, _ in labels):
-            return None
+        if any(f is not field and _edits(start, words(o)) <= 1 for o, f in labels):
+            return None  # "Employe" is as near to Employer as to Employee
         return label, field, _after_label(" ".join(tokens[found:]))
     return None
 

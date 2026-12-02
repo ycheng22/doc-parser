@@ -5,7 +5,8 @@ only:
 - a date or number split at a dash or slash is joined: "2025-12- 18" -> "2025-12-18";
 - inside a token that holds at least two digits and only number-like characters: O or o next to a digit -> 0, l or I
   next to a digit -> 1, S or s between digits or right after "$" -> 5, and a dash before the last two digits of an
-  amount -> a decimal point ("4,347-54" -> "4,347.54");
+  amount that shows it is money ("$", a thousands comma or brackets) -> a decimal point ("4,347-54" -> "4,347.54";
+  "2025-12" and "12-18" stay as they are);
 - a colon, semicolon or comma at the end of a number-like token, or at the end of the whole text, is dropped
   ("Medicare:", "54,085.70:"); inside a name ("Smith, Jo") it stays.
 A leading S before an amount may be "$" or "5". It is read as "$" only on a page where at least 80% of the OCR
@@ -35,7 +36,7 @@ def _token(token: str, dollars: bool) -> str:
         fixed = re.sub(r"(?<=\d)[Oo]|[Oo](?=\d)", "0", fixed)
         fixed = re.sub(r"(?<=\d)[lI]|[lI](?=\d)", "1", fixed)
         fixed = re.sub(r"(?<=[\d,.])[Ss](?=[\d,.])", "5", fixed)
-    if match := _DASH_DECIMAL.fullmatch(fixed):
+    if (match := _DASH_DECIMAL.fullmatch(fixed)) and any(mark in match[1] for mark in "$,("):
         fixed = f"{match[1]}.{match[2]}{match[3]}"
     return fixed
 

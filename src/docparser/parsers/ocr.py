@@ -108,11 +108,12 @@ def ocr_page(
 
 
 def parse_image(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
-    """A photo or scanned image file: one page. A TIFF with more pages has only its first read, with a warning."""
+    """A photo or scanned image file. A TIFF with more pages has only its first read; the others are marked
+    needs_ocr, so nothing on them is reported absent and no check over them confirms."""
     warnings: list[str] = []
     with Image.open(inspected.path) as opened:
-        if getattr(opened, "n_frames", 1) > 1:
-            warnings.append("more_pages_not_read")
+        pages = getattr(opened, "n_frames", 1)
+        warnings += [f"needs_ocr:{k}" for k in range(2, pages + 1)]  # only the first page is read
         image = np.array(ImageOps.exif_transpose(opened).convert("RGB"))  # as a viewer shows it
     blocks: list[Block] = []
     tables: list[Table] = []
@@ -126,7 +127,7 @@ def parse_image(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
         document_id=inspected.document_id,
         source_name=inspected.path.name,
         media_type=inspected.media_type,
-        pages=1,
+        pages=pages,
         blocks=blocks,
         tables=tables,
         warnings=warnings,

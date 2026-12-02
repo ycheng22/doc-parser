@@ -5,6 +5,7 @@ when readings differ, then colour each value and record its path.
 import itertools
 from collections import Counter
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
@@ -170,6 +171,26 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
     ocr_blocks = {name: [b for b in cited(name) if b.origin is Origin.ocr] for name in chosen}
     on_ocr = {name for name, found in ocr_blocks.items() if found}
     on_low = {name for name, found in ocr_blocks.items() if any(b.location.page in low_pages for b in found)}
+    cited_ids = {name: {b.id for b in cited(name)} for name in chosen}
+
+    def parts(name: str) -> int:
+        value = values.get(name)
+        if isinstance(value, list):
+            return len(value)  # each row is a part
+        try:
+            return int(value is not None and Decimal(value) != 0)
+        except (InvalidOperation, TypeError):
+            return 0
+
+    def pins(check: CheckResult) -> bool:
+        """An equality confirms only when it ties independent readings. Two of its inputs citing the same block are
+        one reading. One non-zero part against its total ("subtotal = total" when tax and tip are absent) only shows
+        two strings read alike, and OCR misreads the same glyphs the same way: on OCR text it confirms nothing."""
+        names = [n for n in check.fields if cited_ids.get(n)]
+        if any(cited_ids[a] & cited_ids[b] for a, b in itertools.combinations(names, 2)):
+            return False
+        return not (sum(parts(n) for n in check.fields) <= 2 and set(check.fields) & on_ocr)
+
     zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
     checks = run_checks(schema, values, zero)
     results = {}
@@ -183,7 +204,8 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
         )
         # green only from an equality that pins the value, over inputs whose readings agree
         confirming = any(
-            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) for c in mine
+            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+            for c in mine
         ) and not (
             spec.type is FieldType.table and spec.name in on_ocr
         )  # a sum confirms amounts, not descriptions

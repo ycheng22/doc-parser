@@ -17,13 +17,13 @@ value as confirmed (green), is it right?** Three rules keep OCR honest:
 | All development documents (480 per set, 4,880 fields) | Wrong but confirmed (green) | Wrong and flagged (yellow or red) | Precision of given values |
 |---|---|---|---|
 | + rules, plain | **0** | 3 of 3 | 99.9% |
-| + OCR, plain | **0** | 4 of 4 | 99.9% |
+| + OCR, plain | **0** | 7 of 7 | 99.8% |
 | + rules, hard | **0** | 14 of 14 | 99.5% |
-| + OCR, hard | **0** | 38 of 38 | 98.9% |
+| + OCR, hard | **0** | 40 of 40 | 98.8% |
 
-Calibration (layouts C and D, measured once after the work was finished, not tuned on): **1** wrong but confirmed on
-plain (67 of 68 wrong values flagged), **0** on hard (155 of 155 flagged). The one is explained under
-[Development to calibration](#development-to-calibration).
+Calibration (layouts C and D): **0** wrong but confirmed on plain (68 of 68 wrong values flagged) and on hard (155 of
+155). The first calibration run had **1**. It was fixed by a general rule after the final review, so calibration was
+seen for that one rule; see [Development to calibration](#development-to-calibration).
 
 ## Layers on the same 60 documents
 
@@ -38,7 +38,7 @@ The AI baseline's 60 development documents (5 per type, format and layout), 620 
 | AI baseline, plain (each pass) | 99.5–99.7% | 99.8–100% | 99.7% | (all) | 2, 2, 2 | $0.0003 | 2.7 |
 | Native, hard | 33.7% | 30.3% | 100.0% | 30.2% | 0 | $0 | 0.1 |
 | + rules, hard | 56.3% | 54.6% | 99.1% | 32.6% | 0 | $0 | 0.1 |
-| **+ OCR, hard** | **70.8%** | **71.7%** | **96.7%** | 32.2% | **0** | $0 | see OCR time |
+| **+ OCR, hard** | **70.8%** | **71.5%** | **96.9%** | 31.8% | **0** | $0 | see OCR time |
 | AI baseline, hard (each pass) | 95.6–96.8% | 100.0% | 95.5–96.6% | (all) | 27, 25, 20 | $0.0010 | 8.3 |
 
 OCR closes about 20 points on plain documents and 15 on hard ones. The baseline is still far ahead on accuracy: yes/no
@@ -49,7 +49,7 @@ same documents the baseline shows 20–27 wrong answers as right on hard documen
 
 | Format | Plain accuracy | Plain precision | Hard accuracy | Hard precision | Hard wrong and flagged | Before OCR (phase 1, plain / hard accuracy) |
 |---|---|---|---|---|---|---|
-| Pay stub scan | 66.5% | 100.0% | 47.3% | 96.8% | 7 of 7 | 2.3% / 3.3% |
+| Pay stub scan | 65.2% | 99.0% | 46.5% | 95.8% | 9 of 9 | 2.3% / 3.3% |
 | Receipt photo | 66.9% | 99.4% | 49.7% | 87.5% | 17 of 17 | 12.8% / 12.5% |
 | Pay stub PDF, for comparison | 66.5% | 100.0% | 58.5% | 100.0% | 0 of 0 | |
 | Receipt HTML, for comparison | 65.0% | 100.0% | 54.1% | 100.0% | 0 of 0 | |
@@ -59,7 +59,7 @@ HTML. On hard documents OCR trails by 5–11 points. The wrong values left are m
 lax", "Sacial Security.") and handwritten amounts. Every one is shown yellow or red; most are red, because a sum check
 over them fails.
 
-Over all development documents, + OCR raises accuracy from 69.9% to 79.8% (plain) and from 68.2% to 75.0% (hard).
+Over all development documents, + OCR raises accuracy from 69.9% to 79.7% (plain) and from 68.2% to 74.9% (hard).
 Native formats (PDF text, Word, HTML, Markdown, spreadsheets, CSV, JSON, XML) give identical results with OCR on and off.
 
 ## Handwritten tip and total (hard receipts)
@@ -105,10 +105,12 @@ whole development set after this table: plain scans 84.4% → 87.5%, hard scans 
 the canonical document. Pages that read badly upright are tried at 90°, 180° and 270°; three development scans turned
 each way read the same values as upright.
 
-**Repairs on OCR words** (before lines and tables are built): a dash used as a decimal point ("4,347-54"), letters
-next to digits in amounts (O→0, l→1, S→5), a date split at a dash, a trailing colon or comma. A leading S on an amount
+**Repairs on OCR words** (before lines and tables are built): a dash used as a decimal point in an amount that shows
+it is money ("$2,143-47"; a bare "2143-47" or "12-18" is left alone), letters next to digits in amounts (O→0, l→1,
+S→5), a date split at a dash, a trailing colon or comma. A leading S on an amount
 is read as "$" only on pages where at least 80% of amounts start with "$". On OCR text, a label of six or more letters
-may carry one misread letter ("Tolal withheld").
+may carry one misread letter ("Tolal withheld"), unless the words are as near to a label of another field
+("Employe" is as near to Employer as to Employee, so neither is read).
 
 ## Planted misreads
 
@@ -125,6 +127,7 @@ Receipts drawn with the slips OCR makes, then read by OCR:
 
 ## OCR time (CPU, empty cache)
 
+Measured with an empty cache before the review fixes, which do not touch OCR itself.
 Median 1.9 s per OCR page on plain documents, 2.5 s on hard ones; 95th percentile 2.3 and 3.7 s; slowest 11 s (a page
 tried at quarter turns). Measured on the owner's desktop CPU with the whole document run included. A document reads at
 most 40 pages by OCR and stops after 120 s; later pages stay marked as needing OCR, never reported as read. Results are
@@ -133,7 +136,9 @@ and warm runs give identical tables).
 
 ## Page routing
 
-Checked on made-up files: a PDF with two native pages and one scanned page reads only page 3 by OCR, and its native
+Checked on made-up files (the last three were added after the final review): a searchable scan drawn as three image
+strips is still read by OCR, with its invisible layer unused; a three-page TIFF reads page 1 and marks pages 2 and 3
+as needing OCR; a 200-inch PDF page renders within the 60-megapixel limit instead of running out of memory. Also: a PDF with two native pages and one scanned page reads only page 3 by OCR, and its native
 pages are identical to a run without OCR; a searchable scan (page image plus an invisible text layer saying something
 else) is read by OCR and the invisible layer is never used; a page of text drawn as shapes goes to OCR; a large image
 of text on a native page is read beside the native text; a blank page and a photo of a bare table give "no text
@@ -144,19 +149,26 @@ found"; a 60-megapixel image reads in 7 s; a 200-page scan reads 40 pages and ma
 | | Development accuracy | Calibration accuracy | Calibration precision | Wrong but confirmed (calibration) |
 |---|---|---|---|---|
 | + rules, plain | 69.9% | 46.4% | 97.9% | 0 |
-| + OCR, plain | 79.8% | 50.4% | 96.4% | **1** |
+| + OCR, plain | 79.7% | 50.4% | 96.4% | **0** (first run: 1) |
 | + rules, hard | 68.2% | 45.0% | 95.7% | 0 |
-| + OCR, hard | 75.0% | 48.4% | 91.9% | 0 |
+| + OCR, hard | 74.9% | 48.4% | 91.9% | 0 |
 
 The drop is the same one phase 1 showed: rules were written from development wording, and calibration layouts use
 other labels. OCR adds 3–4 points on calibration, against 7–10 on development.
 
-**The one wrong green** (plain receipt photo, layout C): OCR split the line "Items total 30.24" into separate cells, so
-a cell holding just "total" matched the Total label and gave 30.24. The real total line reads "Balance due 31.51",
-wording the rules have not seen. The receipt also has its tax line missing (a planted problem). With tax absent from
-the document, the sum check became subtotal = total, 30.24 = 30.24, and passed. The two readings were not independent:
-both came from the same printed number. Under the held-out rule this was not fixed from calibration data; it is a
-finding for the next phase. A check whose two sides come from the same block should confirm nothing.
+**The wrong green in the first calibration run** (plain receipt photo, layout C):
+- OCR split the line "Items total 30.24" into separate cells, so a cell holding just "total" matched the Total label
+  and gave 30.24.
+- The real total line reads "Balance due 31.51", wording the rules have not seen.
+- The receipt also has its tax line missing (a planted problem). With tax absent, the sum check became
+  subtotal = total, 30.24 = 30.24, and passed. Both readings came from the same printed number.
+
+The final review showed the hole is wider than this one receipt. When tax and tip are absent, the sum
+"subtotal + tax + tip = total" only shows that two printed strings were read alike, and OCR misreads the same glyphs
+the same way. The rule is now general, not tuned to this receipt: **an equality confirms nothing when two of its inputs
+cite the same block, or when it has a single non-zero part against its total and any input was read by OCR.** The
+receipt's total is now yellow. The rule changed no development number and no native result. Calibration was seen for
+this one rule, which is why the table shows both runs.
 
 Hard calibration photos are the weakest group: 19.7% accuracy and 33% precision, with every wrong value flagged.
 Unseen receipt wording plus handwriting leaves rules reading the wrong amounts, and the sum check marks them red.
