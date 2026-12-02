@@ -12,5 +12,5 @@ table { width: 100%; border-collapse: collapse; } th { text-align: left; border-
 .box { border: 1px solid {{ p.accent }}; padding: 10px 12px; } .big { font-size: 1.7em; font-weight: 700; } .mono { font-family: 'Courier New', monospace; }
 .lead { display: flex; } .lead i { flex: 1; border-bottom: 1px dotted #888; margin: 0 6px 4px; }
 .strip { width: 380px; margin: 0 auto; background: #fdfdfb; padding: 24px 22px; } .desk { background: #8d8375; padding: 40px 0; } .c { text-align: center; } hr { border: 0; border-top: 1px dashed #777; margin: 10px 0; }
-{% block css %}{% endblock %}
+{{ p.pen_css() }}{% block css %}{% endblock %}
 </style></head><body>{% block body %}{% endblock %}</body></html>

@@ -146,7 +146,7 @@ class Printer:
             return Markup("")
         c = self.doc.context
         return Markup(
-            "{} .pen {{ font-family: 'Pen'; font-size: 1.7em; color: {}; display: inline-block; "
+            "{} .pen {{ font-family: 'Pen'; font-size: 1.4em; color: {}; display: inline-block; "
             "transform: rotate({}deg); line-height: 1; }}"
         ).format(Markup(font_face(c["pen"])), c["ink"], c["tilt"])
 

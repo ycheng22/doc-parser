@@ -14,6 +14,7 @@ from docparser.contracts.locations import Location
 from docparser.contracts.truth import Difficulty, Format, Split, Truth, TruthField
 from docparser.generator.bank_statement import bank_statements
 from docparser.generator.degrade import degrade, move_box
+from docparser.generator.handwriting import pen_marks
 from docparser.generator.hard import harden_all
 from docparser.generator.households import DocData, make_household
 from docparser.generator.html import LAYOUTS, to_html
@@ -44,7 +45,9 @@ def _documents(seed: int, layout: str, difficulty: Difficulty = "plain") -> Iter
         household = make_household(n)
         stubs, bought = pay_stubs(household, 6), receipts(household, 8)
         docs = stubs + bought + bank_statements(household, stubs, bought, 3)
-        yield from harden_all(docs) if difficulty == "hard" else docs
+        if difficulty == "hard":
+            docs = [pen_marks(d, Random(f"pen:{d.household}:{d.number}")) for d in harden_all(docs)]
+        yield from docs
         n += 1
 
 
@@ -81,7 +84,7 @@ def _make(
     for png in made.pages:
         with Image.open(io.BytesIO(png)) as opened:
             sizes.append(opened.size)
-        image, matrix = degrade(png, file_format, rng)
+        image, matrix = degrade(png, file_format, rng, rough=difficulty == "hard")
         images.append(image)
         matrices.append(matrix)
     places = {

@@ -6,7 +6,7 @@
 {% for f in ["subtotal", "tax", "tip"] %}{% if p.has(f) %}<div class="lead">{{ p.labels[f] }}<i style="border:0"></i>{{ p.v(f) }}</div>{% endif %}{% endfor %}
 <div class="vb" style="margin-top:8px"><b>{{ p.v("total") }}</b><span>{{ p.labels.total }}</span></div><hr>
 {% if p.x("tendered") %}<div class="lead">Cash<i style="border:0"></i>{{ p.m(p.x("tendered")) }}</div><div class="lead">Change<i style="border:0"></i>{{ p.m(p.x("change")) }}</div>
-{% else %}<div class="lead">{{ p.c("paid_by") }}<i style="border:0"></i>{{ p.v("total") }}</div>{% endif %}
+{% else %}<div class="lead">{{ p.c("paid_by") }}<i style="border:0"></i>{{ p.charged() }}</div>{% endif %}
 {% if p.x("saved") %}<div class="c">You saved {{ p.m(p.x("saved")) }} today!</div>{% endif %}
 {% if p.x("suggested_tips") %}<div class="c muted" style="margin-top:6px">Suggested gratuity: {% for t in p.x("suggested_tips") %}{{ t.label }} = {{ p.m(t.amount) }}{{ ", " if not loop.last }}{% endfor %}</div>{% endif %}
 {{ p.note("returnable") }}{{ p.injection() }}<p class="fine c">{{ p.c("fine_print") }}</p></div></section>{% endblock %}
