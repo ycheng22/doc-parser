@@ -31,6 +31,7 @@ class AIRequest(Model):
     max_output_tokens: int
     reasoning_effort: str
     image_detail: Literal["low", "high", "original", "auto"] = "high"
+    sample: int = 0  # asks the same thing again as a new request; never sent to the model
 
 
 class AIResponse(Model):
@@ -102,4 +103,6 @@ def request_key(request: AIRequest) -> str:
         "reasoning_effort": request.reasoning_effort,
         "image_detail": request.image_detail,
     }
+    if request.sample:
+        everything["sample"] = request.sample
     return hashlib.sha256(json.dumps(everything, sort_keys=True).encode()).hexdigest()

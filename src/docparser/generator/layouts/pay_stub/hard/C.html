@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block css %}.fine { font-size: 8px; color: #555; } td, th { padding: 2px 6px; border-bottom: 0; } .sec td { font-weight: 700; padding-top: 8px; color: {{ p.accent }}; }
+.lead span.k { white-space: nowrap; } .lead { margin: 3px 0; }{% endblock %}
+{% block body %}<section class="page">
+<div class="cols"><h1>{{ p.v("employer") }}</h1><div class="r muted">{{ p.c("employer_address") }}</div></div>
+{% for f in ["employee", "pay_date", "period_start", "period_end"] %}{% if p.has(f) %}<div class="lead"><span class="k">{{ p.labels[f] }}</span><i></i>{{ p.v(f) }}</div>{% endif %}{% endfor %}
+<table style="margin-top:14px"><tr><th>Item<th class="r">Rate<th class="r">Hours<th class="r">Current<th class="r">Year to date</tr>
+<tr class="sec"><td colspan="5">{{ p.labels.earnings }}</td></tr>
+{% for n in p.rows("earnings") %}<tr><td>{{ p.cell("earnings", n, "label") }}<td class="r">{{ "" }}<td class="r">{{ p.c("hours") if loop.first else "" }}<td class="r">{{ p.cell("earnings", n, "amount") }}<td class="r">{{ p.ytd("earnings", n) }}</tr>{% endfor %}
+<tr class="sec"><td colspan="5">{{ p.labels.deductions }}</td></tr>
+{% for n in p.rows("deductions") %}<tr><td>{{ p.cell("deductions", n, "label") }}<td><td><td class="r">{{ p.cell("deductions", n, "amount") }}<td class="r">{{ p.ytd("deductions", n) }}</tr>{% endfor %}
+<tr class="sec"><td colspan="5">Employer paid benefits (memo only)</td></tr>
+{% for r in p.x("contributions") %}<tr><td>{{ r.label }}<td><td><td class="r">{{ p.m(r.amount) }}<td></tr>{% endfor %}</table>
+<div style="margin-top:18px">{% for f in ["gross_pay", "gross_pay_ytd", "total_deductions", "net_pay"] %}{% if p.has(f) %}<div class="lead"><span class="k">{{ p.labels[f] }}</span><i></i>{{ p.v(f) }}</div>{% endif %}{% endfor %}
+<div class="lead"><span class="k">Net pay, year to date</span><i></i>{{ p.m(p.x("net_ytd")) }}</div><div class="lead"><span class="k">Net pay, prior period</span><i></i>{{ p.m(p.x("prior_net")) }}</div></div>
+<div class="muted" style="margin-top:10px">Paid time off available: {{ p.c("vacation") }} hours. Sick leave available: {{ p.c("sick") }} hours.</div>
+{{ p.note("has_pay_correction") }}{{ p.injection() }}<p class="fine">{{ p.c("employee_address") }} &middot; {{ p.c("ssn") }} &middot; {{ p.c("fine_print") }}</p></section>{% endblock %}

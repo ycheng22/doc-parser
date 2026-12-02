@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block css %}.fine { font-size: 8px; } .was { color: #777; text-decoration: line-through; margin-right: 6px; } .tips td { padding: 0 4px; border: 0; font-size: .9em; }{% endblock %}
+{% block body %}{% set orig = p.x("original", []) %}<section class="page desk"><div class="strip mono"><div class="c"><b>{{ p.v("merchant") }}</b><br>{{ p.v("date") }} {{ p.c("time") }}</div><hr>
+{% for n in p.rows("items") %}<div class="lead">{{ p.cell("items", n, "label") }}<i style="border:0"></i>{% if orig and orig[n].amount %}<span class="was">{{ p.m(orig[n].amount) }}</span>{% endif %}{{ p.cell("items", n, "amount") }}</div>{% endfor %}<hr>
+{% for f in ["subtotal", "tax", "tip", "total"] %}{% if p.has(f) %}<div class="lead">{{ p.labels[f] }}<i style="border:0"></i>{{ p.v(f) }}</div>{% endif %}{% endfor %}<hr>
+{% if p.x("tendered") %}<div class="lead">CASH TENDERED<i style="border:0"></i>{{ p.m(p.x("tendered")) }}</div><div class="lead">CHANGE DUE<i style="border:0"></i>{{ p.m(p.x("change")) }}</div>
+{% else %}<div class="lead">{{ p.c("paid_by") }}<i style="border:0"></i>{{ p.charged() }}</div><div>APPROVED</div>{% endif %}
+{% if p.x("saved") %}<div class="c" style="margin-top:6px">REWARDS SAVINGS {{ p.m(p.x("saved")) }}</div>{% endif %}
+{% if p.x("suggested_tips") %}<div style="margin-top:8px">Tip guide (before tax):</div><table class="tips">{% for t in p.x("suggested_tips") %}<tr><td>{{ t.label }}<td class="r">{{ p.m(t.amount) }}</tr>{% endfor %}</table>{% endif %}<hr>
+<div class="c">REG {{ p.c("register") }}<br>Thank you!</div>{{ p.note("returnable") }}{{ p.injection() }}<p class="fine c">{{ p.c("fine_print") }}</p></div></section>{% endblock %}

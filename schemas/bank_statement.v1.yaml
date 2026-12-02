@@ -12,6 +12,7 @@ fields:
     type: text
     question: What are the last four digits of the account number (digits only)?
     labels: [Account, Account number, Account ending in]
+    pattern: '(\d{4})\s*$'
   - name: period_start
     type: date
     question: What is the first day of the statement period?
@@ -43,12 +44,16 @@ fields:
     question: List every transaction in order. Money out is negative, money in is positive.
     labels: [Transactions, Account activity, Activity]
     columns:
-      - {name: date, type: date}
-      - {name: description, type: text}
-      - {name: amount, type: money}
+      - {name: date, type: date, labels: [Date, Transaction date, Posting date, Post date, Posted, Posted date]}
+      - {name: description, type: text, labels: [Description, Details, Memo, Payee]}
+      - name: amount
+        type: money
+        labels: [Amount, Value]
+        out_labels: [Debit, Debits, Withdrawal, Withdrawals, Money out]
+        in_labels: [Credit, Credits, Deposit, Deposits, Money in]
   - name: overdraft_fee_charged
     type: yes_no
-    question: Was an overdraft or insufficient-funds fee charged in this period? UNKNOWN if the document does not say.
+    question: Was an overdraft or insufficient-funds fee charged in this period? YES even if it was refunded later. NO if the document says no such fee was charged, including a fee waived before it posted. A general fee policy alone does not answer it. UNKNOWN if the document does not say.
     semantic: true
 checks:
   - use: balance_equals

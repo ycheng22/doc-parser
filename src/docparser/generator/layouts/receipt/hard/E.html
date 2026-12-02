@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block css %}.fine { font-size: 8px; } ol { padding-left: 18px; margin: 4px 0; } li { margin: 2px 0; } .card { border: 1px solid #555; border-radius: 6px; padding: 8px; margin-top: 8px; }{% endblock %}
+{% block body %}{% set orig = p.x("original", []) %}<section class="page desk"><div class="strip"><div><b>{{ p.v("merchant") }}</b> &mdash; {{ p.v("date") }}, {{ p.c("time") }}</div>
+<ol>{% for n in p.rows("items") %}<li>{{ p.cell("items", n, "label") }} &rarr; {{ p.cell("items", n, "amount") }}{% if orig and orig[n].amount %} (regular price {{ p.m(orig[n].amount) }}){% endif %}</li>{% endfor %}</ol>
+<div class="card">{% for f in ["subtotal", "tax", "tip"] %}{% if p.has(f) %}{{ p.labels[f] }} {{ p.v(f) }}{{ " | " if not loop.last }}{% endif %}{% endfor %}<br><b>{{ p.labels.total }} {{ p.v("total") }}</b></div>
+{% if p.x("suggested_tips") %}<p class="muted">For your convenience: {% for t in p.x("suggested_tips") %}{{ t.label }} would be {{ p.m(t.amount) }}{{ ", " if not loop.last else "." }}{% endfor %}</p>{% endif %}
+<p>{% if p.x("tendered") %}You gave {{ p.m(p.x("tendered")) }} and received {{ p.m(p.x("change")) }} back.{% else %}{{ p.c("paid_by") }} was charged {{ p.charged() }}.{% endif %}{% if p.x("saved") %} Discounts saved you {{ p.m(p.x("saved")) }}.{% endif %}</p>
+<div class="c muted">Terminal {{ p.c("register") }} &middot; {{ p.c("fine_print") }}</div>{{ p.note("returnable") }}{{ p.injection() }}</div></section>{% endblock %}

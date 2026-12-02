@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Literal
 
 from docparser.contracts.base import Model
-from docparser.contracts.candidate import Candidate
+from docparser.contracts.candidate import Candidate, Evidence
 from docparser.contracts.values import FieldType, Value
 
 
@@ -43,6 +43,7 @@ class CheckResult(Model):
     check: str
     passed: bool
     detail: str
+    fields: list[str] = []  # the fields whose values the check covered
 
 
 class Confidence(Model):
@@ -64,6 +65,7 @@ class FieldResult(Model):
     candidates: list[Candidate] = []
     path: list[PathStep] = []
     checks: list[CheckResult] = []
+    evidence: list[Evidence] = []  # of the reading that was chosen
 
 
 class RunResult(Model):
@@ -76,3 +78,4 @@ class RunResult(Model):
     cost_usd: Decimal = Decimal(0)
     ms: int = 0
     error: str | None = None
+    warnings: list[str] = []  # from parsing, such as hidden_content or needs_ocr:2

@@ -18,8 +18,8 @@ fields:
     question: Which items were bought, with the line amount for each?
     labels: [Items, Description, Order]
     columns:
-      - {name: label, type: text}
-      - {name: amount, type: money}
+      - {name: label, type: text, labels: [Item, Items, Description, Product, Order]}
+      - {name: amount, type: money, labels: [Amount, Price, Total]}
   - name: subtotal
     type: money
     question: What is the subtotal before tax and tip?
@@ -39,10 +39,10 @@ fields:
     required: true
   - name: returnable
     type: yes_no
-    question: Can the purchase be returned? UNKNOWN if the document does not say.
+    question: Can the purchase be returned for a refund? YES if returns are allowed, even with conditions. NO if sales are final or only exchange or store credit is offered. UNKNOWN if the document does not say.
     semantic: true
 checks:
   - use: sum_equals
     args: {parts: [items.amount], total: subtotal}
   - use: sum_equals
-    args: {parts: [subtotal, tax, tip], total: total}
+    args: {parts: [subtotal, tax, tip], total: total, zero_if_absent: [tax, tip]}

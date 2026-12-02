@@ -21,8 +21,19 @@ CHECK_NAMES = {
 
 
 class ColumnSpec(Model):
+    """labels name the column; a money column may instead be split into money-out and money-in columns."""
+
     name: str
     type: FieldType
+    labels: list[str] = []
+    out_labels: list[str] = []
+    in_labels: list[str] = []
+
+    @model_validator(mode="after")
+    def _direction(self) -> "ColumnSpec":
+        if (self.out_labels or self.in_labels) and self.type is not FieldType.money:
+            raise ValueError(f"column '{self.name}': only money columns have out and in labels")
+        return self
 
 
 class FieldSpec(Model):

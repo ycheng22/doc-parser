@@ -31,8 +31,8 @@ fields:
     question: Which earnings lines make up gross pay for this period, with the amount for this period only?
     labels: [Earnings, Pay, Hours and earnings]
     columns:
-      - {name: label, type: text}
-      - {name: amount, type: money}
+      - {name: label, type: text, labels: [Type, Description, Earnings, Item]}
+      - {name: amount, type: money, labels: [Current, This period, Amount, Current period]}
   - name: gross_pay
     type: money
     question: What is gross pay for this period?
@@ -47,8 +47,8 @@ fields:
     question: Which taxes and deductions were taken this period, with the amount for this period only, as positive numbers?
     labels: [Deductions, Taxes and deductions, Withholdings]
     columns:
-      - {name: label, type: text}
-      - {name: amount, type: money}
+      - {name: label, type: text, labels: [Type, Description, Deduction, Item]}
+      - {name: amount, type: money, labels: [Current, This period, Amount, Current period]}
   - name: total_deductions
     type: money
     question: What is the total of taxes and deductions for this period, as a positive number?
@@ -60,7 +60,7 @@ fields:
     required: true
   - name: has_pay_correction
     type: yes_no
-    question: Does this pay stub include a correction or adjustment for an earlier pay period? UNKNOWN if the document does not say.
+    question: Does this pay stub include a correction or adjustment of pay for an earlier pay period? An adjustment that is not about pay, such as an address change, does not count. UNKNOWN if the document does not say.
     semantic: true
 checks:
   - use: sum_equals

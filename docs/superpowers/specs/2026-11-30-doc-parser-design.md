@@ -234,6 +234,8 @@ If the money runs short, the AI-read patterns get fewer examples and therefore s
 
 **Generated set.** Values are created first by code; documents are rendered from them, so the answer key is exact. AI may help write layouts and wording, never values. Many households, several layouts per type, all formats, and degraded scans (rotation, blur, noise, shadow, handwriting fonts). Planted problems: wrong totals, missing fields, conflicting dates, duplicates, hidden instructions to the AI.
 
+**Plain and hard documents** [Owner, after phase 0]. The baseline got 99.5–99.8% of fields right on the first (plain) set, so a hard set is added: longer statements, distracting values, denser layouts, rougher scans and photos, handwriting fonts. Documents are never tuned to make AI fail.
+
 **Splits by layout**, not by file: development, calibration, and a frozen test set with layouts never seen earlier.
 
 **Real set, reported separately.** CORD receipts (CC BY 4.0). CFPB credit card agreements with about 10 yes/no questions on about 20 agreements; labels are drafted by AI from a different provider than the one tested and spot-checked by the owner. Official IRS W-2 and 1099 forms filled with made-up values, once reuse terms are confirmed. Extra real sets, only if CORD leaves a gap [Owner: allowed, for learning and demo]:
@@ -247,6 +249,8 @@ The real set never sets the percentages; it tests whether they hold on real docu
 **Measures:** false-green rate (headline), share of fields that are green, field accuracy, correct "not in document", evidence correctness, calibration error, cost and time per document.
 
 **Layer comparison:** native → + rules → + OCR → + text AI → + vision, beside the AI-on-every-page baseline. The baseline uses the same vision model as the system, so only the design differs. All steps use the same files and answer key.
+
+**Main claim** [Call, after phase 0]: wrong answers are caught and shown as doubtful, not that accuracy is higher. The baseline flags nothing, so each of its wrong answers is shown as right.
 
 **Targets:** false green ≤ 1%; accuracy at least equal to the baseline at no more than 25% of its AI cost. If a target is missed, the real number is published. [Call]
 
@@ -269,7 +273,7 @@ Each phase ends with something that runs and a measured result. Size is relative
 | # | Phase | Builds | Done when | Size |
 |---|---|---|---|---|
 | 0 | Contracts and truth | Canonical document, candidate and schema formats; generator for pay stub, bank statement, receipt; evaluation command; spending guard; secret and personal-string checks; AI baseline | Baseline accuracy and cost reported | M |
-| 1 | No-AI core | Intake, all native parsers, registry, native and rule engines, resolver, checks, evidence and path | Three types work end to end on native files; "native" and "+ rules" measured | L |
+| 1 | Harder documents and no-AI core | Hard document set and its baseline; intake, all native parsers, registry, native and rule engines, resolver, checks, evidence and path | Three types work end to end on native files; "native" and "+ rules" measured | L |
 | 2 | OCR and layout | Page-level routing, cleanup, OCR boxes, tables | Scans and photos work; "+ OCR" measured | M |
 | 3 | AI engines | Provider interface and replay, column map, retrieval and text AI with quote checks, vision crops, injection tests | "+ text AI" and "+ vision" measured; injections fail | L |
 | 4 | Breadth | Remaining eight types, AI tie-break in classifier, unknown documents, custom questions | All types and one unknown document work | L |

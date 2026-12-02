@@ -157,6 +157,15 @@ def to_xlsx(doc: DocData, layout: str, rng: Random) -> tuple[bytes, Places]:
         row += 1
         for c, (column, value) in enumerate(_row(doc, n, columns, balance), 1):
             put(sheet, row, c, value, f"transactions.{n}.{column}" if column else None)
+    if pending := doc.extras.get("pending"):
+        row += 2
+        put(sheet, row, 1, "Pending transactions (not included above)")
+        for t in pending:
+            row += 1
+            for c, value in enumerate(
+                (date.fromisoformat(t["date"]), t["description"], Decimal(t["amount"])), 1
+            ):
+                put(sheet, row, c, value)
     if layout == "C":
         summary(sheet, row + 2, 1)
     for target in book.worksheets:
@@ -200,6 +209,9 @@ def to_csv(doc: DocData, layout: str, rng: Random) -> tuple[bytes, Places]:
         for c, (column, _) in enumerate(cells, 1):
             if column:
                 places.setdefault(f"transactions.{n}.{column}", []).append(CsvCell(row=len(rows), column=c))
+    if pending := doc.extras.get("pending"):
+        rows += [[], ["Pending transactions (not included above)"]]
+        rows += [[text(date.fromisoformat(t["date"])), t["description"], t["amount"]] for t in pending]
     if layout == "E":
         rows.append([])
         summary()

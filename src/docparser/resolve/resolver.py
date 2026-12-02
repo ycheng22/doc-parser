@@ -1,0 +1,258 @@
+"""Turn engine candidates into one result per field: verify evidence, group equal values, let the checks choose
+when readings differ, then colour each value and record its path.
+"""
+
+import itertools
+from collections import Counter
+from datetime import date
+
+from docparser.checks.library import absent_parts, run_checks
+from docparser.contracts.candidate import Candidate, Engine
+from docparser.contracts.document import Block, CanonicalDocument
+from docparser.contracts.result import CheckResult, FieldResult, PathStep, Step
+from docparser.contracts.values import FieldType, Value, normalize
+from docparser.engines.base import EngineRun
+from docparser.evaluation.compare import _canonical
+from docparser.registry.model import DocSchema, FieldSpec
+from docparser.resolve.colors import color_for
+
+MAX_COMBINATIONS = 256
+EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
+
+
+def needs_ocr_pages(document: CanonicalDocument) -> list[int]:
+    return [int(w.split(":")[1]) for w in document.warnings if w.startswith("needs_ocr:")]
+
+
+ANY_YEAR = (date(2000, 1, 1), date(2000, 12, 31))  # a leap year, so any printed month and day reads
+
+
+def _readings(field_type: FieldType, text: str, period: tuple[date, date] | None = None) -> set[str]:
+    """Every value a run of up to five words in the text reads as, with and without its sign."""
+    tokens = text.split()
+    found = set()
+    for start in range(len(tokens)):
+        for size in range(1, 6):
+            if start + size > len(tokens):
+                break
+            value = normalize(
+                field_type, " ".join(tokens[start : start + size]).strip(" ,;:()"), period=period
+            )
+            if value is None:
+                value = normalize(field_type, " ".join(tokens[start : start + size]), period=period)
+            if value is not None:
+                found.add(value.lstrip("-") if field_type is FieldType.money else value)
+    return found
+
+
+def _holds(field_type: FieldType, value: str | None, texts: list[str], period_free: bool) -> bool:
+    if value is None:
+        return True
+    if field_type is FieldType.text:
+        joined = " ".join(" ".join(texts).split()).casefold()
+        return " ".join(value.split()).casefold() in joined
+    if field_type is FieldType.date and not period_free:
+        return True  # a short date (month and day) was read with the statement's period; its text is checked by type
+    wanted = value.lstrip("-") if field_type is FieldType.money else value
+    return any(wanted in _readings(field_type, text) for text in texts) or wanted in _readings(
+        field_type, " ".join(texts)
+    )
+
+
+def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: FieldSpec | None = None) -> bool:
+    """The evidence names visible blocks of this document, and their text contains the value."""
+    blocks = {b.id: b for b in document.blocks}
+    cited: list[Block] = [blocks[i] for e in candidate.evidence for i in e.block_ids if i in blocks]
+    named = [i for e in candidate.evidence for i in e.block_ids]
+    if not named or len(cited) != len(named) or any(b.hidden for b in cited):
+        return False
+    texts = [b.text for b in cited] + [b.value for b in cited if b.value]
+    if spec is None or spec.type is not FieldType.table:
+        field_type = spec.type if spec else FieldType.text
+        if spec is not None and spec.pattern and isinstance(candidate.value, str):
+            return candidate.value in " ".join(texts)
+        return _holds(field_type, candidate.value if isinstance(candidate.value, str) else None, texts, True)
+    pool = {c.name: set() for c in spec.columns}
+    for column in spec.columns:
+        for text in texts:
+            pool[column.name] |= _readings(column.type, text) if column.type is not FieldType.text else set()
+    joined = " ".join(" ".join(texts).split()).casefold()
+    month_days = {d[5:] for text in texts for d in _readings(FieldType.date, text, ANY_YEAR)}
+    for row in candidate.value or []:
+        for column in spec.columns:
+            value = row.get(column.name)
+            if value is None:
+                return False
+            if column.type is FieldType.text:
+                if " ".join(value.split()).casefold() not in joined:
+                    return False
+            elif column.type is FieldType.date:
+                if value[5:] not in month_days:
+                    return False  # the year may come from the period; the month and day must be printed
+            elif (value.lstrip("-") if column.type is FieldType.money else value) not in pool[column.name]:
+                return False
+    return True
+
+
+def _key(spec: FieldSpec, value: Value) -> object:
+    if isinstance(value, list):
+        return tuple(
+            sorted(tuple(_canonical(c.type, row.get(c.name)) for c in spec.columns) for row in value)
+        )
+    return _canonical(spec.type, value)
+
+
+def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun]) -> dict[str, FieldResult]:
+    ocr_pages = needs_ocr_pages(document)
+    text = " ".join(b.text for b in document.blocks)
+    candidates: dict[str, list[Candidate]] = {f.name: [] for f in schema.fields}
+    for run in runs:
+        for found in run.candidates:
+            spec = schema.field(found.field)
+            if not evidence_holds(found, document, spec):
+                found = found.model_copy(update={"rejected_reason": "evidence does not contain the value"})
+            candidates[found.field].append(found)
+
+    options: dict[str, list[Value]] = {}
+    for spec in schema.fields:
+        groups: Counter = Counter()
+        first: dict[object, Value] = {}
+        for found in candidates[spec.name]:
+            if found.rejected_reason:
+                continue
+            key = _key(spec, found.value)
+            groups[key] += 1
+            first.setdefault(key, found.value)
+        options[spec.name] = [first[k] for k, _ in groups.most_common()]
+
+    chosen, settled, conflict = _choose(schema, options, text)
+    values = {name: value for name, value in chosen.items()}
+    zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
+    checks = run_checks(schema, values, zero)
+    results = {}
+    for spec in schema.fields:
+        mine = [c for c in checks if spec.name in c.fields]
+        inputs = {f for c in mine if not c.passed for f in c.fields}
+        # one reading per input, of a single value: a table reading or an assumed zero may itself be incomplete
+        unambiguous = all(
+            len(options.get(f, [])) <= 1 and schema.field(f).type is not FieldType.table and f not in zero
+            for f in inputs
+        )
+        # green only from an equality that pins the value, over inputs whose readings agree
+        confirming = any(c.passed and c.check in EQUALITIES and not set(c.fields) & conflict for c in mine)
+        read = bool(options[spec.name])
+        color, reason = color_for(
+            read=read,
+            conflict=spec.name in conflict,
+            settled=spec.name in settled,
+            checks=mine,
+            confirming=confirming,
+            unambiguous_inputs=unambiguous,
+            needs_ocr=bool(ocr_pages),
+        )
+        picked = chosen.get(spec.name)
+        backing = next(
+            (
+                c
+                for c in candidates[spec.name]
+                if not c.rejected_reason and _key(spec, c.value) == _key(spec, picked)
+            ),
+            None,
+        )
+        raw = backing.raw if backing else None
+        results[spec.name] = FieldResult(
+            field=spec.name,
+            type=spec.type,
+            value=picked,
+            raw=raw,
+            color=color,
+            reason=reason,
+            candidates=candidates[spec.name],
+            path=_path(spec, runs, candidates[spec.name], mine, ocr_pages, document),
+            checks=mine,
+            evidence=backing.evidence if backing else [],
+        )
+    return results
+
+
+def _choose(
+    schema: DocSchema, options: dict[str, list[Value]], text: str
+) -> tuple[dict[str, Value], set[str], set[str]]:
+    """The value for each field. Where readings differ, the one combination that makes every check pass wins;
+    with none or several, the fields stay in conflict and show their most frequent reading."""
+    chosen = {name: (found[0] if found else None) for name, found in options.items()}
+    many = [name for name, found in options.items() if len(found) > 1]
+    if not many:
+        return chosen, set(), set()
+    checked = _check_fields(schema)
+    decidable = [name for name in many if name in checked]
+    combos = list(itertools.islice(itertools.product(*(options[n] for n in decidable)), MAX_COMBINATIONS))
+    passing = []
+    for combo in combos:
+        trial = dict(chosen) | dict(zip(decidable, combo, strict=True))
+        results = run_checks(schema, trial, absent_parts(schema, trial, text))
+        covered = {f for r in results for f in r.fields}
+        if results and all(r.passed for r in results) and set(decidable) <= covered:
+            passing.append(trial)
+    if len(passing) == 1:
+        settled = set(decidable)
+        return passing[0], settled, set(many) - settled
+    return chosen, set(), set(many)
+
+
+def _check_fields(schema: DocSchema) -> set[str]:
+    found = set()
+    for check in schema.checks:
+        for value in check.args.values():
+            for reference in [value] if isinstance(value, str) else value:
+                found.add(reference.partition(".")[0])
+    return found
+
+
+def _path(
+    spec: FieldSpec,
+    runs: list[EngineRun],
+    candidates: list[Candidate],
+    checks: list[CheckResult],
+    ocr_pages: list[int],
+    document: CanonicalDocument,
+) -> list[PathStep]:
+    by_engine = {run.engine: run for run in runs}
+
+    def engine_step(step: Step, engine: Engine) -> PathStep:
+        run = by_engine.get(engine)
+        if run is None:
+            return PathStep(step=step, status="skipped", detail="not run")
+        mine = [c for c in candidates if c.engine is engine]
+        if mine and any(not c.rejected_reason for c in mine):
+            return PathStep(step=step, status="used", detail=f"{len(mine)} reading(s)")
+        if mine:
+            return PathStep(step=step, status="failed", detail="evidence did not contain the value")
+        reason = next((n.split(": ", 1)[1] for n in run.notes if n.startswith(f"{engine.value}: not ")), None)
+        if reason:
+            return PathStep(step=step, status="skipped", detail=reason)
+        if spec.semantic:
+            return PathStep(step=step, status="skipped", detail="a question of meaning: starts at AI")
+        return PathStep(step=step, status="failed", detail="no value found")
+
+    ocr = (
+        PathStep(
+            step=Step.ocr, status="skipped", detail=f"OCR comes in phase 2; pages needing it: {ocr_pages}"
+        )
+        if ocr_pages
+        else PathStep(step=Step.ocr, status="skipped", detail="text is native")
+    )
+    if checks:
+        failed = [c.check for c in checks if not c.passed]
+        status = "failed" if failed else "used"
+        detail = "; ".join(f"{c.check} {'passed' if c.passed else 'failed'}: {c.detail}" for c in checks)
+    else:
+        status, detail = "skipped", "no check covers this field, or an input was not read"
+    return [
+        engine_step(Step.native, Engine.native),
+        ocr,
+        engine_step(Step.rules, Engine.rules),
+        PathStep(step=Step.ai_text, status="skipped", detail="no AI in this phase"),
+        PathStep(step=Step.ai_vision, status="skipped", detail="no AI in this phase"),
+        PathStep(step=Step.checks, status=status, detail=detail),
+    ]

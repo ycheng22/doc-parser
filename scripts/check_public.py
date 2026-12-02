@@ -47,12 +47,14 @@ def private_pattern() -> re.Pattern[str] | None:
     )
 
 
-def scan_text(text: str, private: re.Pattern[str] | None) -> list[tuple[int, str]]:
+def scan_text(
+    text: str, private: re.Pattern[str] | None, *, emails_allowed: bool = False
+) -> list[tuple[int, str]]:
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         if HOME_PATH.search(line):
             found.append((number, "home-folder path"))
-        for match in EMAIL.finditer(line):
+        for match in [] if emails_allowed else EMAIL.finditer(line):
             if match[1].lower() not in EMAIL_DOMAINS and match[0].lower() not in EMAIL_ADDRESSES:
                 found.append((number, "email address"))
         if private and private.search(line):
@@ -103,7 +105,11 @@ def check_file(path: Path, private: re.Pattern[str] | None) -> list[str]:
         found += [f"{path}:0: {p}" for p in metadata_problems(path)]
     except Exception as error:  # an unreadable file must not pass silently
         found.append(f"{path}:0: metadata unreadable ({type(error).__name__})")
-    found += [f"{path}:{n}: {category}" for n, category in scan_text(readable(path), private)]
+    third_party = path.parent.name == "fonts" and path.name.endswith("-OFL.txt")  # authors' notices, verbatim
+    found += [
+        f"{path}:{n}: {category}"
+        for n, category in scan_text(readable(path), private, emails_allowed=third_party)
+    ]
     return found
 
 

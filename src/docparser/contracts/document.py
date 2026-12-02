@@ -29,6 +29,7 @@ class Block(Model):
     location: Location
     origin: Origin
     ocr_score: float | None = None
+    hidden: bool = False  # a person viewing the file would not see it; never used as a value
     prev_id: str | None = None
     next_id: str | None = None
 
