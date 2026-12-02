@@ -6,12 +6,15 @@ values), else to the left (a value printed before its label); a label inside a s
 it. Words such as "YTD", "previous" or "pending" between a label and a value disqualify it, unless the field's own
 labels contain them. Questions of meaning (semantic fields) are left to AI. Every candidate names its blocks, and
 the notes say why each was proposed.
+
+On OCR text a label may carry one misread letter ("Tolal withheld"): when no label matches a cell exactly, a label of
+six or more letters matches its first words with one edit. Native text matches exactly, as before.
 """
 
 import re
 
 from docparser.contracts.candidate import Candidate, Engine
-from docparser.contracts.document import Block, CanonicalDocument
+from docparser.contracts.document import Block, CanonicalDocument, Origin
 from docparser.contracts.values import FieldType
 from docparser.engines.base import (
     EngineRun,
@@ -59,7 +62,10 @@ def _other_account(layout: Layout, n: int) -> bool:
     pays, such as "Linked savings account": its labels describe something else."""
     if not _typed(layout.lines[n].text):
         return bool(OTHER_SECTION.search(layout.lines[n].text))
-    lines = layout.above(n, 8)
+    lines = [
+        line for line in layout.above(n, 8) if len(line.text.split()) > 1
+    ]  # a lone word ("hours") wrapped
+    # from a neighbouring column is not a heading
     for k, line in enumerate(lines):
         if not _typed(line.text):
             heading = line.text
@@ -92,7 +98,7 @@ def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
             continue
         for i, cell in enumerate(line.cells):
             found = (
-                None if cell.id in headers else _at_start(cell.text, labels)
+                None if cell.id in headers else _at_start(cell.text, labels, fuzzy=cell.origin is Origin.ocr)
             )  # a column header names a column
             if found:
                 label, field, rest = found
@@ -122,12 +128,56 @@ def _pattern(label: str) -> re.Pattern[str]:
     return re.compile(r"^\W*" + r"\W+".join(map(re.escape, parts)) + r"(?=\W|$)", re.IGNORECASE)
 
 
-def _at_start(text: str, labels: list[tuple[str, FieldSpec]]) -> tuple[str, FieldSpec, str] | None:
+def _at_start(
+    text: str, labels: list[tuple[str, FieldSpec]], *, fuzzy: bool = False
+) -> tuple[str, FieldSpec, str] | None:
     for label, field in labels:
         match = _pattern(label).search(text)
         if match:
-            return label, field, text[match.end() :].strip(" :\t-–")
+            return label, field, _after_label(text[match.end() :])
+    return _near_label(text, labels) if fuzzy else None
+
+
+def _after_label(rest: str) -> str:
+    return re.sub(r"^\.\s+", "", rest).strip(" :\t-–")  # "Gross pay. $2,729.69": the dot ends the label
+
+
+FUZZY_LETTERS = 6
+
+
+def _near_label(text: str, labels: list[tuple[str, FieldSpec]]) -> tuple[str, FieldSpec, str] | None:
+    """A label one edit away from the first words of an OCR cell, longest label first. When the same words are as
+    near to a longer label, nothing is guessed."""
+    tokens = text.split()
+    for label, field in labels:
+        wanted = words(label)
+        if len(wanted.replace(" ", "")) < FUZZY_LETTERS:
+            continue
+        size = len(wanted.split())
+        sizes = range(max(1, size - 1), min(len(tokens), size + 1) + 1)
+        found = next((k for k in sizes if _edits(words(" ".join(tokens[:k])), wanted) <= 1), None)
+        if found is None:
+            continue
+        start = words(" ".join(tokens[:found]))
+        if any(len(o) > len(label) and _edits(start, words(o)) <= 1 for o, _ in labels):
+            return None
+        return label, field, _after_label(" ".join(tokens[found:]))
     return None
+
+
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance, cut off at 2."""
+    if abs(len(a) - len(b)) > 1:
+        return 2
+    previous = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        current = [i]
+        for j, y in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (x != y)))
+        if min(current) > 1:
+            return 2
+        previous = current
+    return min(previous[-1], 2)
 
 
 def _is_label(text: str, labels: list[tuple[str, FieldSpec]]) -> bool:

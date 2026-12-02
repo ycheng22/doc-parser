@@ -21,6 +21,7 @@ from docparser.intake.inspect import Inspected
 from docparser.ocr.cleanup import to_original
 from docparser.ocr.engine import ENGINE_ID
 from docparser.ocr.read import read_page
+from docparser.ocr.repair import DOLLAR_SHARE, dollar_share, repair
 from docparser.parsers.layout import build_page
 
 RENDER_DPI = 300
@@ -69,9 +70,13 @@ def ocr_page(
         warnings.append(f"low_ocr:{number}")
     if prepared.turned:
         warnings.append(f"turned:{number}:{prepared.turned}")
+    dollars = dollar_share([w.text for w in chosen]) >= DOLLAR_SHARE
+    texts = [repair(w.text, dollars=dollars) for w in chosen]
+    if fixed := sum(t != w.text for t, w in zip(texts, chosen, strict=True)):
+        warnings.append(f"ocr_repaired:{number}:{fixed}")
     dicts = [
         {
-            "text": w.text,
+            "text": text,
             "x0": w.box[0],
             "x1": w.box[2],
             "top": w.box[1],
@@ -81,7 +86,7 @@ def ocr_page(
             "hidden": False,
             "score": w.score,
         }
-        for w in chosen
+        for w, text in zip(chosen, texts, strict=True)
     ]
     blocks, tables = build_page(number, dicts, upright_w, upright_h, Origin.ocr, tag)
     placed = []
@@ -97,7 +102,8 @@ def ocr_page(
             x1=min(1.0, max(0.0, x1 / width)),
             y1=min(1.0, max(0.0, y1 / height)),
         )
-        placed.append(block.model_copy(update={"location": location}))
+        text = repair(block.text, dollars=dollars)  # lines and cells: a date split at its dash is joined
+        placed.append(block.model_copy(update={"location": location, "text": text}))
     return placed, tables, warnings
 
 

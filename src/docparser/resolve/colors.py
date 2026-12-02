@@ -6,8 +6,12 @@ value does not prove the document lacks it.
 - yellow: one unambiguous reading, nothing contradicts it (or checks chose it among readings that disagreed)
 - red, readings_disagree: candidates differ and checks do not settle it
 - red, document_does_not_add_up: one unambiguous reading per input on native text, and the check fails
+- red, may_be_misread: a check fails and an input was read by OCR; one reading of the print cannot tell a
+  misread from a document that does not add up
 - no colour: not read
-A document with any page that needs OCR never gets green from a check: an input may be on that page.
+A document with any page that needs OCR never gets green from a check: an input may be on that page. A check whose
+inputs lie on a page OCR read with low scores confirms nothing, and a table read by OCR is never green: a sum
+confirms its amounts, not the descriptions beside them.
 """
 
 from docparser.contracts.result import CheckResult, Color, Reason
@@ -22,11 +26,14 @@ def color_for(
     confirming: bool,
     unambiguous_inputs: bool,
     needs_ocr: bool,
+    inputs_on_ocr: bool = False,
 ) -> tuple[Color | None, Reason | None]:
     if not read:
         return None, None
     failing = [c for c in checks if not c.passed]
     if failing:
+        if inputs_on_ocr:
+            return Color.red, Reason.may_be_misread
         if unambiguous_inputs and not needs_ocr:
             return Color.red, Reason.document_does_not_add_up
         return Color.red, Reason.readings_disagree

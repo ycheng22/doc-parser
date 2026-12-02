@@ -8,7 +8,7 @@ from datetime import date
 
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
-from docparser.contracts.document import Block, BlockKind, CanonicalDocument
+from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin
 from docparser.contracts.result import CheckResult, FieldResult, PathStep, Step
 from docparser.contracts.values import FieldType, Value, normalize
 from docparser.engines.base import EngineRun
@@ -152,6 +152,24 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
 
     chosen, settled, conflict = _choose(schema, options, text)
     values = {name: value for name, value in chosen.items()}
+    by_id = {b.id: b for b in document.blocks}
+    low_pages = set(pages_with(document, "low_ocr"))
+
+    def cited(name: str) -> list[Block]:
+        spec, picked = schema.field(name), chosen.get(name)
+        found = next(
+            (
+                c
+                for c in candidates[name]
+                if not c.rejected_reason and _key(spec, c.value) == _key(spec, picked)
+            ),
+            None,
+        )
+        return [by_id[i] for e in (found.evidence if found else []) for i in e.block_ids if i in by_id]
+
+    ocr_blocks = {name: [b for b in cited(name) if b.origin is Origin.ocr] for name in chosen}
+    on_ocr = {name for name, found in ocr_blocks.items() if found}
+    on_low = {name for name, found in ocr_blocks.items() if any(b.location.page in low_pages for b in found)}
     zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
     checks = run_checks(schema, values, zero)
     results = {}
@@ -164,7 +182,11 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             for f in inputs
         )
         # green only from an equality that pins the value, over inputs whose readings agree
-        confirming = any(c.passed and c.check in EQUALITIES and not set(c.fields) & conflict for c in mine)
+        confirming = any(
+            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) for c in mine
+        ) and not (
+            spec.type is FieldType.table and spec.name in on_ocr
+        )  # a sum confirms amounts, not descriptions
         read = bool(options[spec.name])
         color, reason = color_for(
             read=read,
@@ -174,6 +196,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             confirming=confirming,
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
+            inputs_on_ocr=bool(inputs & on_ocr),
         )
         picked = chosen.get(spec.name)
         backing = next(

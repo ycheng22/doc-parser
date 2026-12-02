@@ -21,6 +21,7 @@ class Reason(StrEnum):
     likely = "likely"
     readings_disagree = "readings_disagree"
     document_does_not_add_up = "document_does_not_add_up"
+    may_be_misread = "may_be_misread"  # a check fails and an input was read by OCR: misread or wrong print
     not_in_document = "not_in_document"
 
 
