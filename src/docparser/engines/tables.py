@@ -286,7 +286,7 @@ def read_tables(
                 if rows and _wraps(last_cells, list(cells.values())):
                     name = next(iter(filled))
                     rows[-1][name] = f"{rows[-1][name] or ''} {filled[name]}".strip()  # a wrapped description
-                    used += list(cells.values())
+                    used += [cells[k] for k in roles if k in cells]
                 continue
             if any(v in (None, "?") for v in values.values()):
                 broken.add(field.name)
@@ -298,7 +298,7 @@ def read_tables(
                 values[money.name] = f"-{amount}" if sign == "out" else amount
             rows.append(values)
             last_cells = list(cells.values())
-            used += list(cells.values())
+            used += [cells[k] for k in roles if k in cells]
     found = []
     for name, rows in collected.items():
         if name in broken or not rows:

@@ -73,6 +73,44 @@ def evaluate(
 
 
 @app.command()
+def run(
+    file: Path,
+    type: str = typer.Option(..., "--type", help="Schema id, such as pay_stub"),
+    engines: str = "rules",
+) -> None:
+    """Parse one document without AI and show each value with its colour, evidence and path."""
+    from docparser.pipeline import parse_document
+
+    registry = load_registry()
+    if f"{type}.v1" not in registry:
+        raise typer.BadParameter(f"unknown type '{type}'")
+    if engines not in {"native", "rules"}:
+        raise typer.BadParameter("engines is native or rules")
+    result = parse_document(file, registry[f"{type}.v1"], engines=engines)
+    if result.error:
+        typer.echo(f"rejected: {result.error}", err=True)
+        raise typer.Exit(1)
+    for warning in result.warnings:
+        typer.echo(f"warning: {warning}")
+    for name, field in result.fields.items():
+        colour = f"{field.color.value} ({field.reason.value})" if field.color and field.reason else "not read"
+        value = field.value if not isinstance(field.value, list) else f"{len(field.value)} rows"
+        typer.echo(f"\n{name}: {value}  [{colour}]")
+        used = next((c for c in field.candidates if not c.rejected_reason), None)
+        if used and used.evidence:
+            evidence = used.evidence[0]
+            where = {
+                k: round(v, 3) if isinstance(v, float) else v
+                for k, v in (
+                    evidence.location.model_dump(exclude={"kind"}) if evidence.location else {}
+                ).items()
+            }
+            typer.echo(f"  evidence: {evidence.quote!r} at {where}")
+        for step in field.path:
+            typer.echo(f"  {step.step.value:<9} {step.status:<8} {step.detail or ''}")
+
+
+@app.command()
 def budget() -> None:
     """Show what the project has spent on OpenAI."""
     from docparser.ai.ledger import Ledger

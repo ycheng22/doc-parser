@@ -4,6 +4,7 @@ A reference is a field name ("gross_pay") or a table column ("earnings.amount", 
 inputs are not all known is not run, except that a part named in `zero_if_absent` counts as zero.
 """
 
+import re
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 
@@ -103,3 +104,20 @@ def run_checks(
 ) -> list[CheckResult]:
     found = (run_check(check, values, zero_if_absent) for check in schema.checks)
     return [result for result in found if result is not None]
+
+
+def absent_parts(schema: DocSchema, values: Values, document_text: str) -> frozenset[str]:
+    """Optional parts of a sum (tip, tax) that may count as zero: unread, and no label of theirs appears anywhere in
+    the document, hidden text included."""
+    text = " ".join(document_text.lower().split())
+    found = set()
+    for check in schema.checks:
+        if check.use != "sum_equals":
+            continue
+        for part in check.args["parts"]:
+            if "." in part or values.get(part) is not None:
+                continue
+            names = [label.lower() for label in schema.field(part).labels] + [part.replace("_", " ")]
+            if not any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) for name in names):
+                found.add(part)
+    return frozenset(found)

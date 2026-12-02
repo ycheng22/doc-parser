@@ -77,3 +77,4 @@ class RunResult(Model):
     cost_usd: Decimal = Decimal(0)
     ms: int = 0
     error: str | None = None
+    warnings: list[str] = []  # from parsing, such as hidden_content or needs_ocr:2
