@@ -6,8 +6,8 @@ Each engine runs in its own environment, so candidates never enter pyproject.tom
     uv run --with python-doctr python scripts/ocr_bakeoff.py run doctr
     uv run python scripts/ocr_bakeoff.py report
 
-For every truth field with a page box, the OCR words whose centres fall in that box are joined in reading order and
-normalized as the field's type; the field counts as read when that equals the truth value. Only development layouts
+For every truth field with a page box, the OCR words whose centres fall in that box are put in reading order; the
+field counts as read when some run of them, normalized as the field's type, equals the truth value. Only development layouts
 (A, B) are used.
 """
 
@@ -149,10 +149,17 @@ def _reads(words, box: dict, w: int, h: int, field_type: FieldType, wanted: str)
         if x0 <= (b[0] + b[2]) / 2 <= x1 and y0 <= (b[1] + b[3]) / 2 <= y1
     ]
     inside.sort(key=lambda item: (round(item[0] / max(1.0, 0.6 * (y1 - y0))), item[1]))
-    joined = " ".join(text for _, _, text in inside)
-    if field_type is FieldType.text:
-        return " ".join(joined.split()).casefold() == " ".join(wanted.split()).casefold()
-    return normalize(field_type, joined) == wanted
+    texts = [text for _, _, text in inside]
+    # any run of words in the box: neighbours caught by the padding (a label, an address) do not count as misreads
+    for start in range(len(texts)):
+        for end in range(start + 1, len(texts) + 1):
+            joined = " ".join(texts[start:end])
+            if field_type is FieldType.text:
+                if " ".join(joined.split()).casefold() == " ".join(wanted.split()).casefold():
+                    return True
+            elif normalize(field_type, joined) == wanted:
+                return True
+    return False
 
 
 def report() -> None:
