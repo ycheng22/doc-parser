@@ -1,0 +1,166 @@
+"""Read structured files (XLSX, CSV, JSON, XML) by their own structure: label cells and keys, and mapped tables.
+
+A label cell's value is the next cell to its right, else the cell below. A JSON or XML leaf is named by its key. A
+table is used only when its header names every column the schema needs; columns are never guessed by position.
+Hidden blocks are never used. Every candidate names the blocks it came from.
+"""
+
+import re
+import zlib
+
+from docparser.contracts.candidate import Candidate, Engine
+from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Table
+from docparser.contracts.values import FieldType
+from docparser.engines.base import (
+    EngineRun,
+    Period,
+    candidate,
+    column_role,
+    label_of,
+    period_from,
+    read,
+    scalar_fields,
+)
+from docparser.intake.inspect import XLSX
+from docparser.registry.model import DocSchema, FieldSpec
+
+STRUCTURED = {XLSX, "text/csv", "application/json", "application/xml"}
+SKIPPED_TABLES = re.compile(r"pending", re.IGNORECASE)
+
+
+def run_native(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
+    run = EngineRun(engine=Engine.native)
+    if document.media_type not in STRUCTURED:
+        run.notes.append(f"native: not a structured file ({document.media_type})")
+        return run
+    blocks = {b.id: b for b in document.blocks}
+    tree = document.media_type in {"application/json", "application/xml"}
+    in_tables = {i for t in document.tables for row in t.rows for i in row if i} | {
+        h for t in document.tables for h in t.header
+    }
+    for field in scalar_fields(schema):
+        if tree:
+            run.candidates += _keyed(field, document, in_tables)
+        else:
+            run.candidates += _beside_label(field, document)
+    period = period_from(run.candidates)
+    for field in (f for f in schema.fields if f.type is FieldType.table):
+        for table in document.tables:
+            found = _table(field, table, blocks, period, run.notes)
+            if found:
+                run.candidates.append(found)
+    return run
+
+
+def _usable(block: Block | None) -> bool:
+    return block is not None and not block.hidden
+
+
+def _beside_label(field: FieldSpec, document: CanonicalDocument) -> list[Candidate]:
+    grid = {_row_column(b): b for b in document.blocks if b.kind is BlockKind.cell and _row_column(b)}
+    found = []
+    for (row, column), label in grid.items():
+        if not _usable(label) or label_of(label.text, field.labels) is None:
+            continue
+        right = next((grid[row, c] for c in range(column + 1, column + 4) if (row, c) in grid), None)
+        below = grid.get((row + 1, column))
+        for value_block in (right, below):
+            if not _usable(value_block):
+                continue
+            value = read(field.type, value_block)
+            if value is not None:
+                found.append(candidate(Engine.native, field, value, [label, value_block]))
+                break
+    return found
+
+
+def _row_column(block: Block) -> tuple[int, int] | None:
+    location = block.location
+    if location.kind == "csv_cell":
+        return location.row, location.column
+    if location.kind == "cell":
+        match = re.fullmatch(r"([A-Z]+)(\d+)", location.address)
+        if match:
+            column = 0
+            for ch in match[1]:
+                column = column * 26 + ord(ch) - 64
+            sheet_offset = zlib.crc32(location.sheet.encode()) % 1000 * 1_000_000  # keeps sheets apart
+            return int(match[2]) + sheet_offset, column
+    return None
+
+
+def _keyed(field: FieldSpec, document: CanonicalDocument, in_tables: set[str]) -> list[Candidate]:
+    found = []
+    for block in document.blocks:
+        if block.kind is not BlockKind.key_value or block.id in in_tables or not _usable(block):
+            continue
+        if SKIPPED_TABLES.search(block.id) or re.search(r"/\d+/|\[\d+\]", block.id):
+            continue  # inside a list of records
+        key = re.sub(r"\[\d+\]$", "", block.id.rsplit("/", 1)[-1]).lstrip("@")
+        if label_of(key, field.labels) is None:
+            continue
+        value = read(field.type, block)
+        if value is not None:
+            found.append(candidate(Engine.native, field, value, [block], raw=block.text))
+    return found
+
+
+def _table(
+    field: FieldSpec, table: Table, blocks: dict[str, Block], period: Period, notes: list[str]
+) -> Candidate | None:
+    headers = [blocks[h] for h in table.header]
+    if any(SKIPPED_TABLES.search(h.id) for h in headers) or (
+        table.location and SKIPPED_TABLES.search(str(table.location))
+    ):
+        notes.append(f"native: table {table.id} skipped (pending)")
+        return None
+    roles: dict[int, tuple[str, str]] = {}
+    for k, header in enumerate(headers):
+        for column in field.columns:
+            role = column_role(header.text, column)
+            if role:
+                roles[k] = (column.name, role)
+                break
+    names = {name for name, _ in roles.values()}
+    if names != {c.name for c in field.columns}:
+        return None
+    used: list[Block] = list(headers)
+    rows = []
+    for n, row in enumerate(table.rows, 1):
+        values: dict[str, str | None] = {c.name: None for c in field.columns}
+        directions = []
+        for k, (name, role) in roles.items():
+            block = blocks.get(row[k]) if k < len(row) and row[k] else None
+            if not _usable(block):
+                continue
+            spec = next(c for c in field.columns if c.name == name)
+            value = read(spec.type, block, period)
+            if value is None:
+                notes.append(f"native: {field.name} row {n} column '{headers[k].text}' unreadable")
+                return None
+            used.append(block)
+            if role == "value":
+                values[name] = value
+            else:
+                directions.append((role, value))
+        if directions:
+            if len(directions) != 1:
+                notes.append(f"native: {field.name} row {n} has both or neither money in and money out")
+                return None
+            role, value = directions[0]
+            amount = value.lstrip("-")
+            values[[r[0] for r in roles.values() if r[1] == role][0]] = (
+                f"-{amount}" if role == "out" else amount
+            )
+        elif any(role != "value" for _, role in roles.values()):
+            notes.append(f"native: {field.name} row {n} has neither money in nor money out")
+            return None
+        if all(v is None for v in values.values()):
+            continue
+        if any(v is None for v in values.values()):
+            notes.append(f"native: {field.name} row {n} is missing a column")
+            return None
+        rows.append(values)
+    if not rows:
+        return None
+    return candidate(Engine.native, field, rows, used, raw=None)

@@ -18,8 +18,8 @@ fields:
     question: Which items were bought, with the line amount for each?
     labels: [Items, Description, Order]
     columns:
-      - {name: label, type: text}
-      - {name: amount, type: money}
+      - {name: label, type: text, labels: [Item, Items, Description, Product, Order]}
+      - {name: amount, type: money, labels: [Amount, Price, Total]}
   - name: subtotal
     type: money
     question: What is the subtotal before tax and tip?
