@@ -1,0 +1,105 @@
+"""The checks a schema may name, in exact decimal arithmetic.
+
+A reference is a field name ("gross_pay") or a table column ("earnings.amount", every row). A check whose
+inputs are not all known is not run, except that a part named in `zero_if_absent` counts as zero.
+"""
+
+from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
+
+from docparser.contracts.result import CheckResult
+from docparser.contracts.values import Value
+from docparser.registry.model import CheckSpec, DocSchema
+
+Values = dict[str, Value]
+
+
+class _Missing(Exception):
+    pass
+
+
+def _numbers(reference: str, values: Values, zero_if_absent: frozenset[str]) -> list[Decimal]:
+    field, _, column = reference.partition(".")
+    value = values.get(field)
+    if value is None or value == []:
+        if field in zero_if_absent:
+            return [Decimal(0)]
+        raise _Missing(field)
+    try:
+        if column:
+            if not isinstance(value, list) or any(row.get(column) is None for row in value):
+                raise _Missing(reference)
+            return [Decimal(row[column]) for row in value]
+        if not isinstance(value, str):
+            raise _Missing(field)
+        return [Decimal(value)]
+    except InvalidOperation as error:
+        raise _Missing(reference) from error
+
+
+def _one(reference: str, values: Values, zero: frozenset[str]) -> Decimal:
+    numbers = _numbers(reference, values, zero)
+    if len(numbers) != 1:
+        raise _Missing(reference)
+    return numbers[0]
+
+
+def _names(arguments: dict[str, str | list[str]]) -> list[str]:
+    references = [r for value in arguments.values() for r in ([value] if isinstance(value, str) else value)]
+    return list(dict.fromkeys(r.partition(".")[0] for r in references))
+
+
+def _sum_equals(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    parts = sum((n for ref in a["parts"] for n in _numbers(ref, v, z)), Decimal(0))
+    total = _one(a["total"], v, z)
+    return parts == total, f"parts add up to {parts}, total is {total}"
+
+
+def _difference_equals(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    start, subtract, result = (_one(a[k], v, z) for k in ("from", "subtract", "result"))
+    return start - subtract == result, f"{start} - {subtract} = {start - subtract}, printed {result}"
+
+
+def _balance_equals(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    opening, closing = _one(a["opening"], v, z), _one(a["closing"], v, z)
+    changes = sum(_numbers(a["changes"], v, z), Decimal(0))
+    return opening + changes == closing, f"{opening} + {changes} = {opening + changes}, printed {closing}"
+
+
+def _date_order(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    dates = []
+    for reference in a["dates"]:
+        value = v.get(reference)
+        if not isinstance(value, str):
+            raise _Missing(reference)
+        dates.append(value)
+    return dates == sorted(dates), " <= ".join(dates)
+
+
+CHECKS: dict[str, Callable[[dict, Values, frozenset[str]], tuple[bool, str]]] = {
+    "sum_equals": _sum_equals,
+    "difference_equals": _difference_equals,
+    "balance_equals": _balance_equals,
+    "date_order": _date_order,
+}
+
+
+def run_check(
+    check: CheckSpec, values: Values, zero_if_absent: frozenset[str] = frozenset()
+) -> CheckResult | None:
+    """None when the check is not implemented yet or an input is unknown."""
+    run = CHECKS.get(check.use)
+    if run is None:
+        return None
+    try:
+        passed, detail = run(check.args, values, zero_if_absent)
+    except _Missing:
+        return None
+    return CheckResult(check=check.use, passed=passed, detail=detail, fields=_names(check.args))
+
+
+def run_checks(
+    schema: DocSchema, values: Values, zero_if_absent: frozenset[str] = frozenset()
+) -> list[CheckResult]:
+    found = (run_check(check, values, zero_if_absent) for check in schema.checks)
+    return [result for result in found if result is not None]

@@ -92,6 +92,7 @@ def baseline(
     out: Path = Path("runs/baseline"),
     dry_run: bool = False,
     yes: bool = False,
+    repeats: int = 1,
 ) -> None:
     """Measure AI on every page. Recorded answers are free; new ones cost money."""
     from dotenv import load_dotenv
@@ -105,8 +106,8 @@ def baseline(
 
     schemas = load_registry()
     truths = choose(read_manifest(corpus), split, per_cell, limit)
-    fresh, worst = estimate(corpus, truths, schemas, model, RecordingProvider(None))
-    typer.echo(f"{len(truths)} documents, {fresh} new calls, worst case ${worst:.4f}")
+    fresh, worst = estimate(corpus, truths, schemas, model, RecordingProvider(None), repeats)
+    typer.echo(f"{len(truths)} documents x {repeats}, {fresh} new calls, worst case ${worst:.4f}")
     if dry_run:
         return
     if worst > CONFIRM_ABOVE_USD and not yes:
@@ -117,7 +118,8 @@ def baseline(
         load_dotenv()
         inner = OpenAIProvider(ledger)
     try:
-        report = measure(corpus, truths, schemas, RecordingProvider(inner), model, out, {"split": split})
+        header = {"corpus": corpus.as_posix(), "split": split}
+        report = measure(corpus, truths, schemas, RecordingProvider(inner), model, out, header, repeats)
     except BudgetExceeded as error:
         typer.echo(f"stopped: {error}", err=True)
         raise typer.Exit(1) from error

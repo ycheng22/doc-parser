@@ -19,7 +19,7 @@ from docparser.registry.model import DocSchema, FieldSpec
 
 PROMPT_VERSION = "baseline.v1"
 PROMPTS = Path(__file__).parents[3] / "prompts"
-MAX_OUTPUT_TOKENS = 4000
+MAX_OUTPUT_TOKENS = 12000  # long statements need room for 150 rows
 Period = tuple[date, date] | None
 
 
@@ -71,7 +71,7 @@ def _cells_as_text(file: Path) -> str:
     return "\n".join(lines)
 
 
-def baseline_request(file: Path, schema: DocSchema, model: str) -> AIRequest:
+def baseline_request(file: Path, schema: DocSchema, model: str, sample: int = 0) -> AIRequest:
     parts: list[TextPart | ImagePart] = []
     if file.suffix.lower() in {".csv", ".xlsx"}:
         parts.append(TextPart(text=f"Document cells:\n{_cells_as_text(file)}"))
@@ -89,6 +89,7 @@ def baseline_request(file: Path, schema: DocSchema, model: str) -> AIRequest:
         output_schema=output_schema_for(schema),
         max_output_tokens=MAX_OUTPUT_TOKENS,
         reasoning_effort=price(model).reasoning_effort,
+        sample=sample,
     )
 
 
@@ -120,10 +121,10 @@ def _cost(model: str, answer: AIResponse | AIError) -> Decimal:
     return actual_usd(model, answer.input_tokens, answer.cached_input_tokens, answer.output_tokens)
 
 
-def run_baseline(file: Path, schema: DocSchema, provider: Provider, model: str) -> RunResult:
+def run_baseline(file: Path, schema: DocSchema, provider: Provider, model: str, sample: int = 0) -> RunResult:
     document_id = hashlib.sha256(file.read_bytes()).hexdigest()
     result = RunResult(
-        run_id=f"baseline-{document_id[:12]}",
+        run_id=f"baseline-{document_id[:12]}-s{sample}",
         document_id=document_id,
         document_type=schema.id,
         schema_id=schema.key,
@@ -131,7 +132,7 @@ def run_baseline(file: Path, schema: DocSchema, provider: Provider, model: str) 
         fields={},
     )
     try:
-        response = provider.complete(baseline_request(file, schema, model))
+        response = provider.complete(baseline_request(file, schema, model, sample))
     except AIError as error:
         result.error, result.cost_usd = error.kind, _cost(model, error)
         return result

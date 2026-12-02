@@ -35,12 +35,13 @@ def _table(title: str, groups: dict[str, dict]) -> list[str]:
     lines = [
         f"## {title}",
         "",
-        "| | Fields | Accuracy | Wrong | Missed | Invented | Row precision | Row recall |",
-        "|---|---|---|---|---|---|---|---|",
+        "| | Fields | Accuracy | Correct | Correct absent | Wrong | Missed | Invented | Row precision | Row recall |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, s in groups.items():
         lines.append(
-            f"| {name} | {s['fields']} | {_percent(s['accuracy'])} | {s['wrong']} | {s['missed']} | {s['invented']} "
+            f"| {name} | {s['fields']} | {_percent(s['accuracy'])} | {s['correct']} | {s['correct_absent']} "
+            f"| {s['wrong']} | {s['missed']} | {s['invented']} "
             f"| {_percent(s['row_precision'])} | {_percent(s['row_recall'])} |"
         )
     return [*lines, ""]
@@ -83,8 +84,15 @@ def build_report(rows: list[Row], header: dict[str, str]) -> dict:
     }
 
 
-def write_report(rows: list[Row], out: Path, header: dict[str, str] | None = None) -> Path:
+def write_report(
+    rows: list[Row],
+    out: Path,
+    header: dict[str, str] | None = None,
+    sections: dict[str, list[str]] | None = None,
+) -> Path:
+    """sections: extra markdown sections, placed after the overall table and kept in report.json."""
     report = build_report(rows, header or {})
+    report["sections"] = sections or {}
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     lines = ["# Evaluation report", ""]
@@ -99,6 +107,9 @@ def write_report(rows: list[Row], out: Path, header: dict[str, str] | None = Non
         ("By field", "by_field"),
     ]:
         lines += _table(title, report[key])
+        if key == "overall":
+            for name, body in report["sections"].items():
+                lines += [f"## {name}", "", *body, ""]
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
     results = [r.model_dump_json() for _, r, _ in rows]
     (out / "results.jsonl").write_text("\n".join(results) + "\n", encoding="utf-8")

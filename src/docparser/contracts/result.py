@@ -43,6 +43,7 @@ class CheckResult(Model):
     check: str
     passed: bool
     detail: str
+    fields: list[str] = []  # the fields whose values the check covered
 
 
 class Confidence(Model):
