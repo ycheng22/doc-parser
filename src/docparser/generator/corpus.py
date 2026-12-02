@@ -14,7 +14,7 @@ from docparser.contracts.truth import Difficulty, Format, Split, Truth, TruthFie
 from docparser.generator.bank_statement import bank_statements
 from docparser.generator.degrade import degrade, move_box
 from docparser.generator.documents import to_docx, to_html_file, to_markdown
-from docparser.generator.handwriting import pen_marks
+from docparser.generator.handwriting import WRITTEN, pen_marks
 from docparser.generator.hard import harden_all
 from docparser.generator.households import DocData, make_household
 from docparser.generator.html import LAYOUTS, to_html
@@ -52,6 +52,7 @@ STRUCTURED = {
 }  # formats without hidden text, where a variant may leave fields out
 _PDFIUM = LOCK  # PDFium crashes when used from two threads
 TRANSACTIONS_ONLY_CSV = {"C", "D"}
+PEN_SHOWN = {"photo", "html"}  # formats that render the pen font; Markdown has no fonts
 
 
 HARD_HOUSEHOLDS = 10_000_000  # hard documents come from other households than plain ones
@@ -180,10 +181,22 @@ def build_corpus(seed: int, per_cell: int, out: Path, difficulty: Difficulty = "
                         fields=_truth_fields(doc, places, optional=file_format in STRUCTURED),
                         planted=doc.planted,
                         difficulty=difficulty,
+                        handwritten=list(WRITTEN)
+                        if "pen" in doc.context and file_format in PEN_SHOWN
+                        else [],
                     )
                 )
     truths.sort(key=lambda t: t.file)
-    lines = [t.model_dump_json(exclude={"difficulty"} if t.difficulty == "plain" else None) for t in truths]
+    lines = [
+        t.model_dump_json(
+            exclude={
+                k
+                for k, empty in (("difficulty", t.difficulty == "plain"), ("handwritten", not t.handwritten))
+                if empty
+            }
+        )
+        for t in truths
+    ]
     (out / "manifest.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(truths)
 

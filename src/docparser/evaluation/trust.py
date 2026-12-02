@@ -91,8 +91,37 @@ def trust_sections(rows: list[Row], *, all_confirmed: bool = False) -> dict[str,
             groups[key(row[0])].append(row)
         return [row_of(name, measure(g, all_confirmed=all_confirmed)) for name, g in sorted(groups.items())]
 
-    return {
+    written = [r for r in rows if r[0].handwritten]
+    by_hand = [(t, run, [s for s in scores if s.field in t.handwritten]) for t, run, scores in written]
+    by_print = [(t, run, [s for s in scores if s.field not in t.handwritten]) for t, run, scores in written]
+    sections = {
         "Trust": [*HEADER, row_of("all", measure(rows, all_confirmed=all_confirmed))],
         "Trust by format": [*HEADER, *grouped(lambda t: f"{t.document_type} / {t.format}")],
         "Trust by planted problem": [*HEADER, *grouped(lambda t: ", ".join(t.planted) or "none")],
     }
+    if written:  # handwriting fonts, not real handwriting
+        sections["Trust on handwritten fields"] = [
+            *HEADER,
+            row_of("handwritten (tip, total)", measure(by_hand, all_confirmed=all_confirmed)),
+            row_of("printed, same documents", measure(by_print, all_confirmed=all_confirmed)),
+        ]
+    if timing := ocr_timing(rows):
+        sections["OCR time"] = timing
+    return sections
+
+
+def ocr_timing(rows: list[Row]) -> list[str]:
+    """Seconds per OCR page: a document's time over the pages OCR read. Only meaningful with an empty OCR cache."""
+    per_page = sorted(
+        run.ms / 1000 / pages
+        for _, run, _ in rows
+        if run.ms and (pages := sum(w.startswith("ocr:") for w in run.warnings))
+    )
+    if not per_page:
+        return []
+    p95 = per_page[min(len(per_page) - 1, round(0.95 * (len(per_page) - 1)))]
+    return [
+        f"- documents read with OCR: {len(per_page)}",
+        f"- seconds per OCR page, whole document run included: median {per_page[len(per_page) // 2]:.2f}, "
+        f"95th percentile {p95:.2f}, highest {per_page[-1]:.2f}",
+    ]

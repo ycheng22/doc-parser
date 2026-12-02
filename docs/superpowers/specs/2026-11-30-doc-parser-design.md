@@ -101,13 +101,13 @@ Never convert everything to PDF or Markdown, because that loses locations.
 | HTML, Markdown | DOM / AST | node path kept |
 | JSON, XML | native | pointer or path kept |
 | PDF with text | pdfplumber / pypdfium2 | words and boxes; decided **per page** |
-| PDF scan, image | OCR with word boxes, plus layout and tables | rotation and contrast cleanup first |
+| PDF scan, image | OCR with word boxes (docTR, chosen by measurement), then the same layout and tables as PDF text | page outline, deskew and quarter turns first; lighting cleanup measured and left off |
 
 Legacy `.xls` and `.doc` are rejected with a clear message. [Call]
 
 A block holds: ID, kind, text or typed value, location (page box, cell, row/column, paragraph, or node path), origin (native or OCR), OCR score if any, and neighbors. A PDF page whose text layer is missing or garbled goes to OCR.
 
-Local layout and tables: Docling, which keeps page positions and boxes. Its code is MIT; each bundled model's license must be checked before use.
+Local layout and tables: built from word boxes by the project's own code, for native PDF text and OCR words alike (lines on the upright page, boxes mapped back to the original). Docling was planned here and dropped in phase 2 [Owner, 2026-12-02]: it would add PyTorch models and slow CPU runs for layouts the word-box code already handles; it is reconsidered only if OCR table results fall well short of native ones.
 
 ### 6.3 Classifier (§14)
 Rules score each type from keywords, structure and labels. A clear winner stops there. Otherwise text AI picks from the registered types or "unknown", using the first page and headings. Pages that score as different types raise "may contain more than one document".
