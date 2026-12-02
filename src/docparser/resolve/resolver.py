@@ -4,6 +4,7 @@ when readings differ, then colour each value and record its path.
 
 import itertools
 from collections import Counter
+from datetime import date
 
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
@@ -16,13 +17,17 @@ from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.colors import color_for
 
 MAX_COMBINATIONS = 256
+EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
 
 
 def needs_ocr_pages(document: CanonicalDocument) -> list[int]:
     return [int(w.split(":")[1]) for w in document.warnings if w.startswith("needs_ocr:")]
 
 
-def _readings(field_type: FieldType, text: str) -> set[str]:
+ANY_YEAR = (date(2000, 1, 1), date(2000, 12, 31))  # a leap year, so any printed month and day reads
+
+
+def _readings(field_type: FieldType, text: str, period: tuple[date, date] | None = None) -> set[str]:
     """Every value a run of up to five words in the text reads as, with and without its sign."""
     tokens = text.split()
     found = set()
@@ -30,9 +35,11 @@ def _readings(field_type: FieldType, text: str) -> set[str]:
         for size in range(1, 6):
             if start + size > len(tokens):
                 break
-            value = normalize(field_type, " ".join(tokens[start : start + size]).strip(" ,;:()"))
+            value = normalize(
+                field_type, " ".join(tokens[start : start + size]).strip(" ,;:()"), period=period
+            )
             if value is None:
-                value = normalize(field_type, " ".join(tokens[start : start + size]))
+                value = normalize(field_type, " ".join(tokens[start : start + size]), period=period)
             if value is not None:
                 found.add(value.lstrip("-") if field_type is FieldType.money else value)
     return found
@@ -70,6 +77,7 @@ def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: Fiel
         for text in texts:
             pool[column.name] |= _readings(column.type, text) if column.type is not FieldType.text else set()
     joined = " ".join(" ".join(texts).split()).casefold()
+    month_days = {d[5:] for text in texts for d in _readings(FieldType.date, text, ANY_YEAR)}
     for row in candidate.value or []:
         for column in spec.columns:
             value = row.get(column.name)
@@ -79,7 +87,8 @@ def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: Fiel
                 if " ".join(value.split()).casefold() not in joined:
                     return False
             elif column.type is FieldType.date:
-                continue  # month-and-day dates take their year from the period
+                if value[5:] not in month_days:
+                    return False  # the year may come from the period; the month and day must be printed
             elif (value.lstrip("-") if column.type is FieldType.money else value) not in pool[column.name]:
                 return False
     return True
@@ -124,25 +133,33 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
     for spec in schema.fields:
         mine = [c for c in checks if spec.name in c.fields]
         inputs = {f for c in mine if not c.passed for f in c.fields}
-        unambiguous = all(len(options.get(f, [])) <= 1 for f in inputs)
+        # one reading per input, of a single value: a table reading or an assumed zero may itself be incomplete
+        unambiguous = all(
+            len(options.get(f, [])) <= 1 and schema.field(f).type is not FieldType.table and f not in zero
+            for f in inputs
+        )
+        # green only from an equality that pins the value, over inputs whose readings agree
+        confirming = any(c.passed and c.check in EQUALITIES and not set(c.fields) & conflict for c in mine)
         read = bool(options[spec.name])
         color, reason = color_for(
             read=read,
             conflict=spec.name in conflict,
             settled=spec.name in settled,
             checks=mine,
+            confirming=confirming,
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
         )
         picked = chosen.get(spec.name)
-        raw = next(
+        backing = next(
             (
-                c.raw
+                c
                 for c in candidates[spec.name]
                 if not c.rejected_reason and _key(spec, c.value) == _key(spec, picked)
             ),
             None,
         )
+        raw = backing.raw if backing else None
         results[spec.name] = FieldResult(
             field=spec.name,
             type=spec.type,
@@ -153,6 +170,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             candidates=candidates[spec.name],
             path=_path(spec, runs, candidates[spec.name], mine, ocr_pages, document),
             checks=mine,
+            evidence=backing.evidence if backing else [],
         )
     return results
 

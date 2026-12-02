@@ -128,9 +128,8 @@ def run(
         colour = f"{field.color.value} ({field.reason.value})" if field.color and field.reason else "not read"
         value = field.value if not isinstance(field.value, list) else f"{len(field.value)} rows"
         typer.echo(f"\n{name}: {value}  [{colour}]")
-        used = next((c for c in field.candidates if not c.rejected_reason), None)
-        if used and used.evidence:
-            evidence = used.evidence[0]
+        if field.evidence:
+            evidence = field.evidence[0]
             where = {
                 k: round(v, 3) if isinstance(v, float) else v
                 for k, v in (

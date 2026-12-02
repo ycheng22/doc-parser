@@ -2,7 +2,6 @@
 
 import hashlib
 import io
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 from random import Random
@@ -25,6 +24,7 @@ from docparser.generator.receipt import receipts
 from docparser.generator.render import LayoutError, Renderer, clean_pdf
 from docparser.generator.sheets import to_csv, to_xlsx
 from docparser.generator.text_formats import to_json, to_xml
+from docparser.pdfium import LOCK
 
 FORMATS: dict[str, list[Format]] = {
     "pay_stub": ["pdf", "scan", "docx", "html"],
@@ -50,7 +50,7 @@ STRUCTURED = {
     "json",
     "xml",
 }  # formats without hidden text, where a variant may leave fields out
-_PDFIUM = threading.Lock()  # PDFium crashes when used from two threads
+_PDFIUM = LOCK  # PDFium crashes when used from two threads
 TRANSACTIONS_ONLY_CSV = {"C", "D"}
 
 

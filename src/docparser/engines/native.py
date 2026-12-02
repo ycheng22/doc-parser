@@ -63,7 +63,7 @@ def _beside_label(field: FieldSpec, document: CanonicalDocument) -> list[Candida
     for (row, column), label in grid.items():
         if not _usable(label) or label_of(label.text, field.labels) is None:
             continue
-        right = next((grid[row, c] for c in range(column + 1, column + 4) if (row, c) in grid), None)
+        right = grid.get((row, column + 1))  # the very next cell: never skip an empty or unsaved one
         below = grid.get((row + 1, column))
         for value_block in (right, below):
             if not _usable(value_block):

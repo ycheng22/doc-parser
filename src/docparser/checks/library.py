@@ -114,8 +114,8 @@ def absent_parts(schema: DocSchema, values: Values, document_text: str) -> froze
     for check in schema.checks:
         if check.use != "sum_equals":
             continue
-        for part in check.args["parts"]:
-            if "." in part or values.get(part) is not None:
+        for part in check.args.get("zero_if_absent", []):
+            if values.get(part) is not None:
                 continue
             names = [label.lower() for label in schema.field(part).labels] + [part.replace("_", " ")]
             if not any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) for name in names):

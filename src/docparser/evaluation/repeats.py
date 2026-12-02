@@ -32,8 +32,7 @@ def _key(field_type: FieldType, value: Value) -> object:
 
 def _zero_if_absent(schema: DocSchema) -> frozenset[str]:
     """Scalar parts of a sum, such as tip and tax: absent counts as zero."""
-    parts = [p for c in schema.checks if c.use == "sum_equals" for p in c.args["parts"] if "." not in p]
-    return frozenset(parts)
+    return frozenset(p for c in schema.checks for p in c.args.get("zero_if_absent", []))
 
 
 def repeat_sections(rows: list[Row], schemas: dict[str, DocSchema], repeats: int) -> dict[str, list[str]]:

@@ -9,6 +9,7 @@ from docparser.intake.inspect import Inspected, Reason, Rejected, decode_text
 from docparser.parsers.base import Grid, find_tables
 
 DELIMITERS = ",;\t|"
+csv.field_size_limit(10 * 1024 * 1024)  # one cell may be long; the file is already under the size limit
 
 
 def _delimiter(text: str) -> str:

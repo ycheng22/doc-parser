@@ -79,7 +79,10 @@ TEXT_TYPES = {"text/csv", "application/json", "application/xml", "text/html", "t
 
 
 def inspect(path: Path) -> Inspected:
-    size = path.stat().st_size
+    try:
+        size = path.stat().st_size
+    except OSError as error:
+        raise Rejected(Reason.corrupt, "the file cannot be opened") from error
     if size == 0:
         raise Rejected(Reason.empty, "the file is empty")
     if size > MAX_BYTES:
@@ -257,7 +260,7 @@ def _check_text(data: bytes, media_type: str) -> None:
     if media_type == "application/json":
         try:
             json.loads(text)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise Rejected(Reason.corrupt, "the JSON is not valid") from error
     elif media_type == "application/xml" and not text.lstrip().startswith("<"):
         raise Rejected(Reason.corrupt, "the XML does not start with a tag")

@@ -57,10 +57,9 @@ def measure(rows: list[Row], *, all_confirmed: bool = False) -> dict:
             counts["wrong_confirmed"] += wrong and green
             counts["wrong_flagged"] += wrong and not green and result.color in (Color.yellow, Color.red)
             counts["wrong"] += wrong
-            used = next((c for c in result.candidates if not c.rejected_reason and c.evidence), None)
-            if truth_field.locations and used is not None:
+            if truth_field.locations and result.evidence:
                 counts["with_place"] += 1
-                place = used.evidence[0].location
+                place = result.evidence[0].location
                 counts["at_truth"] += any(_same_place(place, w) for w in truth_field.locations)
     return dict(counts)
 

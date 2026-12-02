@@ -44,6 +44,23 @@ def display(raw: object, number_format: str) -> tuple[str, str | None]:
     return str(raw), None
 
 
+def _invisible(cell) -> bool:
+    """White text, or a number format that shows nothing (";;;")."""
+    if (
+        cell.number_format
+        and all(not part.strip() for part in cell.number_format.split(";"))
+        and ";" in cell.number_format
+    ):
+        return True
+    colour = cell.font.color if cell.font is not None else None
+    rgb = (
+        getattr(colour, "rgb", None)
+        if colour is not None and getattr(colour, "type", None) == "rgb"
+        else None
+    )
+    return isinstance(rgb, str) and rgb.upper().endswith("FFFFFF")
+
+
 def parse_xlsx(inspected: Inspected) -> CanonicalDocument:
     formulas = load_workbook(inspected.path, data_only=False)
     saved = load_workbook(inspected.path, data_only=True)
@@ -53,7 +70,7 @@ def parse_xlsx(inspected: Inspected) -> CanonicalDocument:
     for sheet in formulas.worksheets:
         values = saved[sheet.title]
         hidden_sheet = sheet.sheet_state != "visible"
-        hidden_rows = {r for r, d in sheet.row_dimensions.items() if d.hidden}
+        hidden_rows = {r for r, d in sheet.row_dimensions.items() if d.hidden or d.height == 0}
         hidden_columns = {
             c for d in sheet.column_dimensions.values() if d.hidden for c in range(d.min, d.max + 1)
         }
@@ -72,7 +89,12 @@ def parse_xlsx(inspected: Inspected) -> CanonicalDocument:
                 text, value = display(raw, cell.number_format)
                 if not text.strip():
                     continue
-                hidden = hidden_sheet or cell.row in hidden_rows or cell.column in hidden_columns
+                hidden = (
+                    hidden_sheet
+                    or cell.row in hidden_rows
+                    or cell.column in hidden_columns
+                    or _invisible(cell)
+                )
                 block = Block(
                     id=f"{sheet.title}!{cell.coordinate}",
                     kind=BlockKind.cell,

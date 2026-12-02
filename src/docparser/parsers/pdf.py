@@ -9,11 +9,13 @@ import statistics
 from importlib.metadata import version
 
 import pdfplumber
+import pypdfium2
 
 from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin, Table
 from docparser.contracts.locations import PageBox
 from docparser.intake.inspect import Inspected
 from docparser.parsers.base import Grid, _data_rows, _label_like, kind_of
+from docparser.pdfium import LOCK
 
 MIN_POINTS = 4.0
 SAME_COLOUR = 0.12  # RGB distance, each channel 0..1
@@ -107,6 +109,33 @@ def _merge(items: list[dict]) -> dict:
     }
 
 
+RENDER_DPI = 150
+MIN_CONTRAST = 40  # of 255: less than this inside a word's box and no one can see it
+
+
+def _ink(path, index: int):
+    """The page rendered in grey, as PDFium draws it: text in invisible mode, covered by a box later, or in the
+    colour of what lies under it leaves no contrast."""
+    with LOCK:
+        document = pypdfium2.PdfDocument(path)
+        try:
+            image = document[index].render(scale=RENDER_DPI / 72, grayscale=True).to_numpy()
+        finally:
+            document.close()
+    return image if image.ndim == 2 else image[..., 0]
+
+
+def _has_ink(word: dict, ink) -> bool:
+    scale = RENDER_DPI / 72
+    height, width = ink.shape[:2]
+    x0, x1 = max(0, int(word["x0"] * scale)), min(width, int(word["x1"] * scale) + 1)
+    y0, y1 = max(0, int(word["top"] * scale)), min(height, int(word["bottom"] * scale) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    box = ink[y0:y1, x0:x1]
+    return int(box.max()) - int(box.min()) >= MIN_CONTRAST
+
+
 def parse_pdf(inspected: Inspected) -> CanonicalDocument:
     blocks: list[Block] = []
     tables: list[Table] = []
@@ -117,8 +146,9 @@ def parse_pdf(inspected: Inspected) -> CanonicalDocument:
             width, height = float(page.width), float(page.height)
             words = page.extract_words(extra_attrs=["size", "non_stroking_color"], keep_blank_chars=False)
             fills = [r for r in page.rects if r.get("fill")]
+            ink = _ink(inspected.path, number - 1)
             for word in words:
-                word["hidden"] = _is_hidden(word, fills, width, height)
+                word["hidden"] = _is_hidden(word, fills, width, height) or not _has_ink(word, ink)
             visible = [w for w in words if not w["hidden"]]
             characters = [c["text"] for c in page.chars if c["text"].strip()]
             garbled = sum(_garbled(c) for c in characters)

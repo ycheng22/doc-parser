@@ -69,7 +69,7 @@ def _pointer(path: str, key: str | int) -> str:
 def parse_json(inspected: Inspected) -> CanonicalDocument:
     try:
         data = json.loads(_text(inspected), parse_float=str, parse_int=str)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise Rejected(Reason.corrupt, "the JSON is not valid") from error
     built = _Builder()
 

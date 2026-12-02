@@ -1,7 +1,8 @@
 """Interim colour, before calibration (spec 6.9). No percentages yet, and no grey: an engine without AI missing a
 value does not prove the document lacks it.
 
-- green: a passing check covers the value, and no other candidate disagrees
+- green: a passing sum, difference or balance covers the value, its inputs' readings agree, and no other candidate
+  disagrees (an order check such as date_order cannot confirm a value)
 - yellow: one unambiguous reading, nothing contradicts it (or checks chose it among readings that disagreed)
 - red, readings_disagree: candidates differ and checks do not settle it
 - red, document_does_not_add_up: one unambiguous reading per input on native text, and the check fails
@@ -18,6 +19,7 @@ def color_for(
     conflict: bool,
     settled: bool,
     checks: list[CheckResult],
+    confirming: bool,
     unambiguous_inputs: bool,
     needs_ocr: bool,
 ) -> tuple[Color | None, Reason | None]:
@@ -32,6 +34,6 @@ def color_for(
         return Color.red, Reason.readings_disagree
     if settled:
         return Color.yellow, Reason.likely
-    if any(c.passed for c in checks) and not needs_ocr:
+    if confirming and not needs_ocr:
         return Color.green, Reason.confirmed
     return Color.yellow, Reason.likely

@@ -17,11 +17,39 @@ from docparser.intake.inspect import Inspected
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
+def _style_says(style, attribute: str):
+    """A font setting from a style or the styles it is based on."""
+    while style is not None:
+        value = getattr(style.font, attribute, None)
+        if value is not None:
+            return value
+        style = style.base_style
+    return None
+
+
+def _run_hidden(run, paragraph: DocxParagraph) -> bool:
+    """Hidden on the run or through its styles, white, or under 4 points."""
+    font = run.font
+    hidden = font.hidden
+    if hidden is None:
+        hidden = _style_says(run.style, "hidden") or _style_says(paragraph.style, "hidden")
+    if hidden:
+        return True
+    size = font.size or _style_says(run.style, "size") or _style_says(paragraph.style, "size")
+    if size is not None and size.pt < 4:
+        return True
+    try:
+        colour = font.color.rgb if font.color is not None and font.color.type is not None else None
+    except (AttributeError, ValueError):
+        colour = None
+    return colour is not None and str(colour).upper() == "FFFFFF"
+
+
 def _split(paragraph: DocxParagraph) -> tuple[str, str]:
     """(visible text, hidden text) of a paragraph."""
     visible, hidden = [], []
     for run in paragraph.runs:
-        (hidden if run.font.hidden else visible).append(run.text)
+        (hidden if _run_hidden(run, paragraph) else visible).append(run.text)
     return " ".join("".join(visible).split()), " ".join("".join(hidden).split())
 
 

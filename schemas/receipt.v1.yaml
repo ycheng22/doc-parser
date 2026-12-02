@@ -45,4 +45,4 @@ checks:
   - use: sum_equals
     args: {parts: [items.amount], total: subtotal}
   - use: sum_equals
-    args: {parts: [subtotal, tax, tip], total: total}
+    args: {parts: [subtotal, tax, tip], total: total, zero_if_absent: [tax, tip]}

@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Literal
 
 from docparser.contracts.base import Model
-from docparser.contracts.candidate import Candidate
+from docparser.contracts.candidate import Candidate, Evidence
 from docparser.contracts.values import FieldType, Value
 
 
@@ -65,6 +65,7 @@ class FieldResult(Model):
     candidates: list[Candidate] = []
     path: list[PathStep] = []
     checks: list[CheckResult] = []
+    evidence: list[Evidence] = []  # of the reading that was chosen
 
 
 class RunResult(Model):
