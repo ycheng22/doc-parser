@@ -58,7 +58,6 @@ def _other_account(layout: Layout, n: int) -> bool:
                 heading = lines[k + 1].text + " " + heading  # a heading wrapped onto two lines
             return bool(OTHER_SECTION.search(heading))
     return False
-    return False
 
 
 def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:

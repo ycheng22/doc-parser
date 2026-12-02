@@ -45,7 +45,10 @@ def column_role(header: str, column: ColumnSpec) -> str | None:
 
 
 def read(field_type: FieldType, block: Block, period: Period = None) -> str | None:
-    """A block's value as the field type wants it: the parser's typed value when it has one, else its text."""
+    """A block's value as the field type wants it: the parser's typed value when it has one, else its text. An empty
+    typed value means the parser could not tell how to read the text (a CSV's 1,500 that may mean 1.5): unreadable."""
+    if block.value == "":
+        return None
     if block.value is not None and field_type in {FieldType.date, FieldType.money, FieldType.number}:
         typed = normalize(field_type, block.value, period=period)
         if typed is not None:

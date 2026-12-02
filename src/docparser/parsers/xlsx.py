@@ -34,12 +34,15 @@ def display(raw: object, number_format: str) -> tuple[str, str | None]:
     if isinstance(raw, int | float):
         amount = Decimal(repr(raw)) if isinstance(raw, float) else Decimal(raw)
         places = _decimals(number_format)
+        if "%" in number_format:  # the format scales by 100 before it rounds: 0.0525 at 0.00% shows 5.25%
+            shown = amount * 100
+            if places is not None:
+                shown = shown.quantize(Decimal(1).scaleb(-places))
+            return f"{shown:f}%", f"{amount:f}"
         if places is not None:
             amount = amount.quantize(Decimal(1).scaleb(-places))
         commas = "#,##" in number_format
         text = f"{amount:,f}" if commas else f"{amount:f}"
-        if "%" in number_format:
-            return f"{amount * 100:f}%", f"{amount:f}"
         return text, f"{amount:f}"
     return str(raw), None
 

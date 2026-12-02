@@ -45,14 +45,12 @@ def _readings(field_type: FieldType, text: str, period: tuple[date, date] | None
     return found
 
 
-def _holds(field_type: FieldType, value: str | None, texts: list[str], period_free: bool) -> bool:
+def _holds(field_type: FieldType, value: str | None, texts: list[str]) -> bool:
     if value is None:
         return True
     if field_type is FieldType.text:
         joined = " ".join(" ".join(texts).split()).casefold()
         return " ".join(value.split()).casefold() in joined
-    if field_type is FieldType.date and not period_free:
-        return True  # a short date (month and day) was read with the statement's period; its text is checked by type
     wanted = value.lstrip("-") if field_type is FieldType.money else value
     return any(wanted in _readings(field_type, text) for text in texts) or wanted in _readings(
         field_type, " ".join(texts)
@@ -71,7 +69,7 @@ def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: Fiel
         field_type = spec.type if spec else FieldType.text
         if spec is not None and spec.pattern and isinstance(candidate.value, str):
             return candidate.value in " ".join(texts)
-        return _holds(field_type, candidate.value if isinstance(candidate.value, str) else None, texts, True)
+        return _holds(field_type, candidate.value if isinstance(candidate.value, str) else None, texts)
     pool = {c.name: set() for c in spec.columns}
     for column in spec.columns:
         for text in texts:
@@ -233,7 +231,12 @@ def _path(
             return PathStep(step=step, status="skipped", detail=reason)
         if spec.semantic:
             return PathStep(step=step, status="skipped", detail="a question of meaning: starts at AI")
-        return PathStep(step=step, status="failed", detail="no value found")
+        why = next(
+            (n.split(": ", 1)[1] for n in run.notes if n.startswith(f"{engine.value}: {spec.name} ")), None
+        )
+        return PathStep(
+            step=step, status="failed", detail=f"no value found: {why}" if why else "no value found"
+        )
 
     ocr = (
         PathStep(

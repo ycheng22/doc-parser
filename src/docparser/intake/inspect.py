@@ -8,6 +8,7 @@ contain document text.
 import hashlib
 import io
 import json
+import re
 import zipfile
 from enum import StrEnum
 from pathlib import Path
@@ -221,7 +222,7 @@ def _check_zip(data: bytes, media_type: str) -> list[str]:
             names = {e.filename for e in entries}
             if media_type == XLSX:
                 for name in sorted(n for n in names if n.startswith("xl/worksheets/") and n.endswith(".xml")):
-                    if _sheet_cells(archive.open(name).read(4096)) > MAX_SHEET_CELLS:
+                    if _sheet_cells(archive.open(name)) > MAX_SHEET_CELLS:
                         raise Rejected(Reason.too_large, f"a sheet has over {MAX_SHEET_CELLS:,} cells")
     except zipfile.BadZipFile as error:
         raise Rejected(Reason.corrupt, "the file is damaged and cannot be opened") from error
@@ -230,18 +231,21 @@ def _check_zip(data: bytes, media_type: str) -> list[str]:
     return ["macros_present_not_run"] if any(n.endswith("vbaProject.bin") for n in names) else []
 
 
-def _sheet_cells(head: bytes) -> int:
-    """Cells in a sheet's declared range, from the start of its XML; 0 when it does not say."""
-    text = head.decode("utf-8", errors="ignore")
-    start = text.find('<dimension ref="')
-    if start < 0:
-        return 0
-    ref = text[start + 16 : text.find('"', start + 16)]
-    if ":" not in ref:
-        return 1
-    low, high = ref.split(":")
-    (c0, r0), (c1, r1) = _cell(low), _cell(high)
-    return (c1 - c0 + 1) * (r1 - r0 + 1)
+def _sheet_cells(stream) -> int:
+    """Cells the sheet's XML actually holds, counted while streaming, stopping once over the limit. The declared
+    <dimension> is not trusted: a file can say A1:A1 and hold a million cells."""
+    count, tail = 0, b""
+    while chunk := stream.read(1 << 20):
+        data = tail + chunk
+        cut = len(data) - 8  # a tag cut at the chunk's end is counted with the next chunk
+        count += sum(1 for m in _CELL_TAG.finditer(data) if m.start() < cut)
+        tail = data[max(cut, 0) :]
+        if count > MAX_SHEET_CELLS:
+            return count
+    return count + len(_CELL_TAG.findall(tail))
+
+
+_CELL_TAG = re.compile(rb"<(?:\w+:)?c[ >/]")
 
 
 def _cell(address: str) -> tuple[int, int]:
