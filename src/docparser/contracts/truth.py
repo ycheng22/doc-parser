@@ -30,3 +30,4 @@ class Truth(Model):
     fields: dict[str, TruthField]
     planted: list[str] = []
     difficulty: Difficulty = "plain"
+    handwritten: list[str] = []  # fields written by hand (handwriting fonts, not real handwriting)

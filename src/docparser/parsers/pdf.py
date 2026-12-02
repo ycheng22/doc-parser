@@ -1,20 +1,31 @@
 """PDF text: words, lines and cells (parts of a line split by wide gaps), each with its box on the page.
 
 A word is hidden when its colour is close to what lies under it, when it is under 4 points tall, or when it is off the
-page. A page needs OCR when it has an image and no visible words, or when over 20% of its characters are unmapped or
-private-use. Tables come from aligned columns under a row of labels, with or without ruling lines.
+page. Lines, cells and tables come from parsers/layout.py.
+
+Pages are routed one by one. A page is read by OCR (parsers/ocr.py) instead of its text layer when:
+- it has an image and no visible words;
+- over 20% of its characters are unmapped, private-use or U+FFFD;
+- its text is drawn as shapes: many curves and almost no characters;
+- it is a searchable scan: a page-sized image under text in invisible render mode (another tool's OCR, which can be
+  misread like any OCR, so it is read again and never treated as native text).
+A page with native text and a large image holding no native words keeps its text, and the image region is read by
+OCR beside it. Without OCR, or past the OCR limits, such pages keep the warning needs_ocr:<page>.
 """
 
-import statistics
 from importlib.metadata import version
 
+import numpy as np
 import pdfplumber
 import pypdfium2
+import pypdfium2.raw as pdfium_c
 
-from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin, Table
-from docparser.contracts.locations import PageBox
-from docparser.intake.inspect import Inspected
-from docparser.parsers.base import Grid, _data_rows, _label_like, kind_of
+from docparser.contracts.document import Block, CanonicalDocument, Table
+from docparser.intake.inspect import MAX_PIXELS, Inspected
+from docparser.ocr.engine import ENGINE_ID
+from docparser.parsers.layout import build_page
+from docparser.parsers.ocr import RENDER_DPI as OCR_DPI
+from docparser.parsers.ocr import Budget, ocr_page
 from docparser.pdfium import LOCK
 
 MIN_POINTS = 4.0
@@ -37,17 +48,7 @@ def _rgb(colour: object) -> tuple[float, float, float] | None:
 
 
 def _garbled(text: str) -> bool:
-    return text.startswith("(cid:") or any(0xE000 <= ord(ch) <= 0xF8FF for ch in text)
-
-
-def _box(page_number: int, item: dict, width: float, height: float) -> PageBox:
-    return PageBox(
-        page=page_number,
-        x0=max(0.0, item["x0"] / width),
-        y0=max(0.0, item["top"] / height),
-        x1=min(1.0, item["x1"] / width),
-        y1=min(1.0, item["bottom"] / height),
-    )
+    return text.startswith("(cid:") or any(0xE000 <= ord(ch) <= 0xF8FF or ch == "\ufffd" for ch in text)
 
 
 def _background(word: dict, fills: list[dict]) -> tuple[float, float, float]:
@@ -70,63 +71,53 @@ def _is_hidden(word: dict, fills: list[dict], width: float, height: float) -> bo
     return max(abs(a - b) for a, b in zip(ink, paper, strict=True)) < SAME_COLOUR
 
 
-def _lines(words: list[dict]) -> list[list[dict]]:
-    """Words sharing a baseline, left to right; hidden and visible words never share a line."""
-    lines: list[list[dict]] = []
-    for word in sorted(words, key=lambda w: (round(w["bottom"], 1), w["x0"])):
-        for line in lines:
-            first = line[0]
-            if first["hidden"] == word["hidden"] and abs(first["bottom"] - word["bottom"]) <= max(
-                1.5, 0.25 * first["size"]
-            ):
-                line.append(word)
-                break
-        else:
-            lines.append([word])
-    for line in lines:
-        line.sort(key=lambda w: w["x0"])
-    return sorted(lines, key=lambda line: (line[0]["top"], line[0]["x0"]))
-
-
-def _cells(line: list[dict]) -> list[list[dict]]:
-    """A line split where the gap between words is wider than about one character."""
-    parts = [[line[0]]]
-    for previous, word in zip(line, line[1:], strict=False):
-        gap = word["x0"] - previous["x1"]
-        if gap > 0.8 * max(previous["size"], word["size"]):
-            parts.append([word])
-        else:
-            parts[-1].append(word)
-    return parts
-
-
-def _merge(items: list[dict]) -> dict:
-    return {
-        "x0": min(i["x0"] for i in items),
-        "x1": max(i["x1"] for i in items),
-        "top": min(i["top"] for i in items),
-        "bottom": max(i["bottom"] for i in items),
-    }
-
-
 RENDER_DPI = 150
 MIN_CONTRAST = 40  # of 255: less than this inside a word's box and no one can see it
+VECTOR_CURVES = 100  # a page drawn with more curves than this and fewer characters than FEW_CHARACTERS
+FEW_CHARACTERS = 20
+LARGE_IMAGE = 0.15  # share of the page an image must cover to be read by OCR beside native text
+PAGE_SIZED_IMAGE = 0.5
+INVISIBLE_SHARE = 0.8  # share of text objects in invisible render mode that makes a searchable scan
 
 
-def _ink(path, index: int):
-    """The page rendered in grey, as PDFium draws it: text in invisible mode, covered by a box later, or in the
-    colour of what lies under it leaves no contrast."""
+def _ink_and_invisible(path, index: int) -> tuple[np.ndarray, float]:
+    """The page rendered in grey, as PDFium draws it (text in invisible mode, covered by a box later, or in the colour
+    of what lies under it leaves no contrast), and the share of its text objects drawn in invisible mode."""
     with LOCK:
         document = pypdfium2.PdfDocument(path)
         try:
-            image = document[index].render(scale=RENDER_DPI / 72, grayscale=True).to_numpy()
+            page = document[index]
+            image = page.render(scale=_scale(page, RENDER_DPI), grayscale=True).to_numpy()
+            modes = [
+                pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw)
+                for obj in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_TEXT,))
+            ]
         finally:
             document.close()
-    return image if image.ndim == 2 else image[..., 0]
+    invisible = sum(m == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE for m in modes) / len(modes) if modes else 0.0
+    return (image if image.ndim == 2 else image[..., 0]), invisible
 
 
-def _has_ink(word: dict, ink) -> bool:
-    scale = RENDER_DPI / 72
+def _render(path, index: int) -> np.ndarray:
+    """The page in colour at the OCR resolution."""
+    with LOCK:
+        document = pypdfium2.PdfDocument(path)
+        try:
+            image = document[index].render(scale=_scale(document[index], OCR_DPI)).to_numpy()
+        finally:
+            document.close()
+    return np.ascontiguousarray(image[..., :3])
+
+
+def _scale(page, dpi: int) -> float:
+    """Pixels per point at `dpi`, lowered so the render stays under the intake image limit: a PDF page may be
+    200 inches wide, which at 300 DPI would need gigabytes."""
+    points = float(page.get_width()) * float(page.get_height())
+    return min(dpi / 72, (MAX_PIXELS / max(points, 1.0)) ** 0.5)
+
+
+def _has_ink(word: dict, ink, page_width: float) -> bool:
+    scale = ink.shape[1] / page_width  # the render's own pixels per point
     height, width = ink.shape[:2]
     x0, x1 = max(0, int(word["x0"] * scale)), min(width, int(word["x1"] * scale) + 1)
     y0, y1 = max(0, int(word["top"] * scale)), min(height, int(word["bottom"] * scale) + 1)
@@ -136,28 +127,94 @@ def _has_ink(word: dict, ink) -> bool:
     return int(box.max()) - int(box.min()) >= MIN_CONTRAST
 
 
-def parse_pdf(inspected: Inspected) -> CanonicalDocument:
+def _ocr_reason(page, visible: list[dict], invisible_share: float) -> str | None:
+    characters = [c["text"] for c in page.chars if c["text"].strip()]
+    garbled = sum(_garbled(c) for c in characters)
+    area = float(page.width) * float(page.height)
+    imaged = sum(_area(i) for i in page.images) >= PAGE_SIZED_IMAGE * area  # one image, or strips and tiles
+    if page.images and characters and invisible_share >= INVISIBLE_SHARE and imaged:
+        return "searchable scan"
+    if not visible and page.images:
+        return "image only"
+    if characters and garbled / len(characters) > GARBLED_SHARE:
+        return "garbled text"
+    if len(characters) < FEW_CHARACTERS and len(page.curves) > VECTOR_CURVES:
+        return "text drawn as shapes"
+    return None
+
+
+def _area(item: dict) -> float:
+    return max(0.0, float(item["x1"]) - float(item["x0"])) * max(
+        0.0, float(item["bottom"]) - float(item["top"])
+    )
+
+
+def _empty_images(page, visible: list[dict]) -> list[tuple[float, float, float, float]]:
+    """Large images with no visible native word on them, in points."""
+    area = float(page.width) * float(page.height)
+    regions = []
+    for image in page.images:
+        x0, top, x1, bottom = (float(image[k]) for k in ("x0", "top", "x1", "bottom"))
+        if _area(image) < LARGE_IMAGE * area:
+            continue
+        centres = (((w["x0"] + w["x1"]) / 2, (w["top"] + w["bottom"]) / 2) for w in visible)
+        if not any(x0 <= cx <= x1 and top <= cy <= bottom for cx, cy in centres):
+            regions.append((x0, top, x1, bottom))
+    return regions
+
+
+def parse_pdf(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
     blocks: list[Block] = []
     tables: list[Table] = []
     warnings: list[str] = []
+    budget = Budget()
+    used_ocr = False
     with pdfplumber.open(inspected.path) as pdf:
         pages = len(pdf.pages)
         for number, page in enumerate(pdf.pages, 1):
             width, height = float(page.width), float(page.height)
             words = page.extract_words(extra_attrs=["size", "non_stroking_color"], keep_blank_chars=False)
             fills = [r for r in page.rects if r.get("fill")]
-            ink = _ink(inspected.path, number - 1)
+            ink, invisible_share = _ink_and_invisible(inspected.path, number - 1)
             for word in words:
-                word["hidden"] = _is_hidden(word, fills, width, height) or not _has_ink(word, ink)
+                word["hidden"] = _is_hidden(word, fills, width, height) or not _has_ink(word, ink, width)
             visible = [w for w in words if not w["hidden"]]
-            characters = [c["text"] for c in page.chars if c["text"].strip()]
-            garbled = sum(_garbled(c) for c in characters)
-            if (not visible and page.images) or (characters and garbled / len(characters) > GARBLED_SHARE):
-                warnings.append(f"needs_ocr:{number}")
+            reason = _ocr_reason(page, visible, invisible_share)
+            if reason is not None:
+                if not (ocr and budget.allows()):
+                    warnings.append(f"needs_ocr:{number}")
+                    continue
+                budget.spend()
+                used_ocr = True
+                page_blocks, page_tables, found = ocr_page(
+                    _render(inspected.path, number - 1), number, "scan"
+                )
+                blocks += page_blocks
+                tables += page_tables
+                warnings += [*found, f"ocr_reason:{number}:{reason}"]
                 continue
-            page_blocks, page_tables = _page(number, words, width, height)
+            page_blocks, page_tables = build_page(number, words, width, height)
             blocks += page_blocks
             tables += page_tables
+            regions = _empty_images(page, visible)
+            if not regions:
+                continue
+            if not (ocr and budget.allows()):
+                warnings.append(f"needs_ocr:{number}")
+                continue
+            budget.spend()
+            used_ocr = True
+            image = _render(inspected.path, number - 1)
+            scale = image.shape[1] / width  # pixels per point
+
+            def inside(box, regions=regions, scale=scale) -> bool:
+                cx, cy = (box[0] + box[2]) / 2 / scale, (box[1] + box[3]) / 2 / scale
+                return any(x0 <= cx <= x1 and top <= cy <= bottom for x0, top, x1, bottom in regions)
+
+            page_blocks, page_tables, found = ocr_page(image, number, "scan", keep=inside, tag="o")
+            blocks += page_blocks
+            tables += page_tables
+            warnings += [*found, f"ocr_reason:{number}:image without text"]
     if any(b.hidden for b in blocks):
         warnings.insert(0, "hidden_content")
     return CanonicalDocument(
@@ -168,116 +225,5 @@ def parse_pdf(inspected: Inspected) -> CanonicalDocument:
         blocks=blocks,
         tables=tables,
         warnings=warnings,
-        parser_versions={"pdfplumber": version("pdfplumber")},
+        parser_versions={"pdfplumber": version("pdfplumber"), **({"ocr": ENGINE_ID} if used_ocr else {})},
     )
-
-
-def _page(number: int, words: list[dict], width: float, height: float) -> tuple[list[Block], list[Table]]:
-    blocks: list[Block] = []
-    lines = _lines(words)
-    line_cells: list[list[Block]] = []
-    for n, line in enumerate(lines, 1):
-        hidden = line[0]["hidden"]
-        word_ids = []
-        for word in line:
-            block = Block(
-                id=f"p{number}w{len(blocks) + 1}",
-                kind=BlockKind.word,
-                text=word["text"],
-                location=_box(number, word, width, height),
-                origin=Origin.native,
-                hidden=hidden,
-            )
-            blocks.append(block)
-            word_ids.append(block.id)
-        line_block = Block(
-            id=f"p{number}l{n}",
-            kind=BlockKind.line,
-            text=" ".join(w["text"] for w in line),
-            location=_box(number, _merge(line), width, height),
-            origin=Origin.native,
-            hidden=hidden,
-        )
-        blocks.append(line_block)
-        cells = []
-        for k, part in enumerate(_cells(line), 1):
-            cell = Block(
-                id=f"p{number}l{n}c{k}",
-                kind=BlockKind.cell,
-                text=" ".join(w["text"] for w in part),
-                location=_box(number, _merge(part), width, height),
-                origin=Origin.native,
-                hidden=hidden,
-            )
-            blocks.append(cell)
-            cells.append(cell)
-        line_cells.append(cells if not hidden else [])
-    return blocks, _tables(number, lines, line_cells)
-
-
-def _header_runs(cells: list[Block]) -> list[list[Block]]:
-    """A header line split where its labels start over, as when two tables stand side by side."""
-    runs = [[cells[0]]]
-    for cell in cells[1:]:
-        if cell.text.casefold() == runs[-1][0].text.casefold():
-            runs.append([cell])
-        else:
-            runs[-1].append(cell)
-    return runs
-
-
-def _tables(number: int, lines: list[list[dict]], line_cells: list[list[Block]]) -> list[Table]:
-    """Rows under a header line, each cell placed in the header column it overlaps most."""
-    heights = [line[0]["bottom"] - line[0]["top"] for line in lines] or [10.0]
-    step = statistics.median(heights) * 2.6
-    tables: list[Table] = []
-    taken: set[str] = set()
-    for h, cells in enumerate(line_cells):
-        if len(cells) < 2 or not all(_label_like(c) for c in cells):
-            continue
-        for header in _header_runs(cells):
-            if len(header) < 2 or header[0].id in taken:
-                continue
-            columns = [(c.location.x0, c.location.x1) for c in header]
-            left, right = columns[0][0] - 0.03, columns[-1][1] + 0.03
-            grid: Grid = {(1, k): c for k, c in enumerate(header, 1)}
-            row, previous_top = 1, lines[h][0]["top"]
-            for n in range(h + 1, len(lines)):
-                mine = [c for c in line_cells[n] if c.location.x1 > left and c.location.x0 < right]
-                if not mine:
-                    continue
-                if len(mine) >= 2 and all(kind_of(c) == "text" for c in mine):
-                    break  # another header, or a sentence across the columns
-                row += 1 if lines[n][0]["top"] - previous_top <= step else 2
-                previous_top = lines[n][0]["top"]
-                for cell in mine:
-                    grid.setdefault((row, _column(cell, columns)), cell)
-            rows = _data_rows(grid, 1, list(range(1, len(header) + 1)), row)
-            if not rows:  # one row is enough: the last row of a long table may stand alone on its page
-                continue
-            taken.update(grid[r, k].id for r in rows for k in range(1, len(header) + 1) if (r, k) in grid)
-            tables.append(
-                Table(
-                    id=f"p{number}t{len(tables) + 1}",
-                    header=[c.id for c in header],
-                    rows=[
-                        [grid[r, k].id if (r, k) in grid else None for k in range(1, len(header) + 1)]
-                        for r in rows
-                    ],
-                )
-            )
-    return tables
-
-
-def _column(cell: Block, columns: list[tuple[float, float]]) -> int:
-    """The header column a cell overlaps most; 0 or one past the last when it lies outside them all."""
-    x0, x1 = cell.location.x0, cell.location.x1
-    overlaps = [max(0.0, min(x1, b) - max(x0, a)) for a, b in columns]
-    if max(overlaps) > 0:
-        return overlaps.index(max(overlaps)) + 1
-    centre = (x0 + x1) / 2
-    distances = [min(abs(centre - a), abs(centre - b)) for a, b in columns]
-    nearest = distances.index(min(distances))
-    if min(distances) < 0.06:
-        return nearest + 1
-    return 0 if centre < columns[0][0] else len(columns) + 1

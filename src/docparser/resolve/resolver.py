@@ -5,10 +5,11 @@ when readings differ, then colour each value and record its path.
 import itertools
 from collections import Counter
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
-from docparser.contracts.document import Block, CanonicalDocument
+from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin
 from docparser.contracts.result import CheckResult, FieldResult, PathStep, Step
 from docparser.contracts.values import FieldType, Value, normalize
 from docparser.engines.base import EngineRun
@@ -22,6 +23,33 @@ EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
 
 def needs_ocr_pages(document: CanonicalDocument) -> list[int]:
     return [int(w.split(":")[1]) for w in document.warnings if w.startswith("needs_ocr:")]
+
+
+def pages_with(document: CanonicalDocument, prefix: str) -> list[int]:
+    return [int(w.split(":")[1]) for w in document.warnings if w.startswith(f"{prefix}:")]
+
+
+def ocr_step(document: CanonicalDocument, unread: list[int]) -> PathStep:
+    """Which pages OCR read, with which engine and how sure it was; which it could not read, and why."""
+    read = pages_with(document, "ocr")
+    if not read and not unread:
+        return PathStep(step=Step.ocr, status="skipped", detail="text is native")
+    parts = []
+    if read:
+        scores = sorted(
+            b.ocr_score for b in document.blocks if b.kind is BlockKind.word and b.ocr_score is not None
+        )
+        median = f", median word score {scores[len(scores) // 2]:.2f}" if scores else ""
+        parts.append(f"read pages {read} with {document.parser_versions.get('ocr', 'OCR')}{median}")
+        if low := pages_with(document, "low_ocr"):
+            parts.append(f"low scores on pages {low}")
+        if empty := pages_with(document, "no_text_found"):
+            parts.append(f"no text found on pages {empty}")
+    if unread:
+        parts.append(f"pages {unread} not read (OCR off or its page or time limit reached)")
+    return PathStep(
+        step=Step.ocr, status="failed" if unread and not read else "used", detail="; ".join(parts)
+    )
 
 
 ANY_YEAR = (date(2000, 1, 1), date(2000, 12, 31))  # a leap year, so any printed month and day reads
@@ -45,14 +73,12 @@ def _readings(field_type: FieldType, text: str, period: tuple[date, date] | None
     return found
 
 
-def _holds(field_type: FieldType, value: str | None, texts: list[str], period_free: bool) -> bool:
+def _holds(field_type: FieldType, value: str | None, texts: list[str]) -> bool:
     if value is None:
         return True
     if field_type is FieldType.text:
         joined = " ".join(" ".join(texts).split()).casefold()
         return " ".join(value.split()).casefold() in joined
-    if field_type is FieldType.date and not period_free:
-        return True  # a short date (month and day) was read with the statement's period; its text is checked by type
     wanted = value.lstrip("-") if field_type is FieldType.money else value
     return any(wanted in _readings(field_type, text) for text in texts) or wanted in _readings(
         field_type, " ".join(texts)
@@ -71,7 +97,7 @@ def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: Fiel
         field_type = spec.type if spec else FieldType.text
         if spec is not None and spec.pattern and isinstance(candidate.value, str):
             return candidate.value in " ".join(texts)
-        return _holds(field_type, candidate.value if isinstance(candidate.value, str) else None, texts, True)
+        return _holds(field_type, candidate.value if isinstance(candidate.value, str) else None, texts)
     pool = {c.name: set() for c in spec.columns}
     for column in spec.columns:
         for text in texts:
@@ -127,6 +153,44 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
 
     chosen, settled, conflict = _choose(schema, options, text)
     values = {name: value for name, value in chosen.items()}
+    by_id = {b.id: b for b in document.blocks}
+    low_pages = set(pages_with(document, "low_ocr"))
+
+    def cited(name: str) -> list[Block]:
+        spec, picked = schema.field(name), chosen.get(name)
+        found = next(
+            (
+                c
+                for c in candidates[name]
+                if not c.rejected_reason and _key(spec, c.value) == _key(spec, picked)
+            ),
+            None,
+        )
+        return [by_id[i] for e in (found.evidence if found else []) for i in e.block_ids if i in by_id]
+
+    ocr_blocks = {name: [b for b in cited(name) if b.origin is Origin.ocr] for name in chosen}
+    on_ocr = {name for name, found in ocr_blocks.items() if found}
+    on_low = {name for name, found in ocr_blocks.items() if any(b.location.page in low_pages for b in found)}
+    cited_ids = {name: {b.id for b in cited(name)} for name in chosen}
+
+    def parts(name: str) -> int:
+        value = values.get(name)
+        if isinstance(value, list):
+            return len(value)  # each row is a part
+        try:
+            return int(value is not None and Decimal(value) != 0)
+        except (InvalidOperation, TypeError):
+            return 0
+
+    def pins(check: CheckResult) -> bool:
+        """An equality confirms only when it ties independent readings. Two of its inputs citing the same block are
+        one reading. One non-zero part against its total ("subtotal = total" when tax and tip are absent) only shows
+        two strings read alike, and OCR misreads the same glyphs the same way: on OCR text it confirms nothing."""
+        names = [n for n in check.fields if cited_ids.get(n)]
+        if any(cited_ids[a] & cited_ids[b] for a, b in itertools.combinations(names, 2)):
+            return False
+        return not (sum(parts(n) for n in check.fields) <= 2 and set(check.fields) & on_ocr)
+
     zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
     checks = run_checks(schema, values, zero)
     results = {}
@@ -139,7 +203,12 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             for f in inputs
         )
         # green only from an equality that pins the value, over inputs whose readings agree
-        confirming = any(c.passed and c.check in EQUALITIES and not set(c.fields) & conflict for c in mine)
+        confirming = any(
+            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+            for c in mine
+        ) and not (
+            spec.type is FieldType.table and spec.name in on_ocr
+        )  # a sum confirms amounts, not descriptions
         read = bool(options[spec.name])
         color, reason = color_for(
             read=read,
@@ -149,6 +218,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             confirming=confirming,
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
+            inputs_on_ocr=bool(inputs & on_ocr),
         )
         picked = chosen.get(spec.name)
         backing = next(
@@ -233,15 +303,14 @@ def _path(
             return PathStep(step=step, status="skipped", detail=reason)
         if spec.semantic:
             return PathStep(step=step, status="skipped", detail="a question of meaning: starts at AI")
-        return PathStep(step=step, status="failed", detail="no value found")
-
-    ocr = (
-        PathStep(
-            step=Step.ocr, status="skipped", detail=f"OCR comes in phase 2; pages needing it: {ocr_pages}"
+        why = next(
+            (n.split(": ", 1)[1] for n in run.notes if n.startswith(f"{engine.value}: {spec.name} ")), None
         )
-        if ocr_pages
-        else PathStep(step=Step.ocr, status="skipped", detail="text is native")
-    )
+        return PathStep(
+            step=step, status="failed", detail=f"no value found: {why}" if why else "no value found"
+        )
+
+    ocr = ocr_step(document, ocr_pages)
     if checks:
         failed = [c.check for c in checks if not c.passed]
         status = "failed" if failed else "used"

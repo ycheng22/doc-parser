@@ -14,7 +14,8 @@ Grid = dict[tuple[int, int], Block]  # (row, column) from 1
 _TOTAL = re.compile(r"\b(total|subtotal|balance|sum)\b", re.IGNORECASE)
 
 
-def parse(inspected: Inspected) -> CanonicalDocument:
+def parse(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
+    """`ocr=False` leaves scans and photos unread (marked needs_ocr), as phase 1 did: the layer comparison needs it."""
     from docparser.parsers import csv as csv_parser
     from docparser.parsers import tree, xlsx
 
@@ -27,7 +28,7 @@ def parse(inspected: Inspected) -> CanonicalDocument:
     if inspected.media_type == "application/pdf":
         from docparser.parsers.pdf import parse_pdf
 
-        return parse_pdf(inspected)
+        return parse_pdf(inspected, ocr=ocr)
     if inspected.media_type == DOCX:
         from docparser.parsers.docx import parse_docx
 
@@ -37,20 +38,10 @@ def parse(inspected: Inspected) -> CanonicalDocument:
 
         return parse_markup(inspected)
     if inspected.media_type.startswith("image/"):
-        return empty(inspected, pages=1, warnings=["needs_ocr:1"])
+        from docparser.parsers.ocr import parse_image
+
+        return parse_image(inspected, ocr=ocr)
     return readers[inspected.media_type](inspected)
-
-
-def empty(inspected: Inspected, pages: int, warnings: list[str]) -> CanonicalDocument:
-    """A document whose text this phase cannot read."""
-    return CanonicalDocument(
-        document_id=inspected.document_id,
-        source_name=inspected.path.name,
-        media_type=inspected.media_type,
-        pages=pages,
-        blocks=[],
-        warnings=warnings,
-    )
 
 
 def kind_of(block: Block) -> str:
