@@ -26,7 +26,16 @@ from docparser.engines.tables import Layout, layout_of, read_tables
 from docparser.intake.inspect import DOCX
 from docparser.registry.model import DocSchema, FieldSpec
 
-PRINTED = {"application/pdf", DOCX, "text/html", "text/markdown", "text/plain"}
+PRINTED = {
+    "application/pdf",
+    DOCX,
+    "text/html",
+    "text/markdown",
+    "text/plain",
+    "image/png",
+    "image/jpeg",
+    "image/tiff",
+}
 DISTRACTORS = re.compile(
     r"\b(ytd|year to date|so far|previous|prior|last|pending|average|suggested|savings|employer|contributions?|"
     r"original|regular price|tendered|change|saved|guide|would be|reg|was)\b",

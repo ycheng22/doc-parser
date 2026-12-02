@@ -8,7 +8,7 @@ from datetime import date
 
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
-from docparser.contracts.document import Block, CanonicalDocument
+from docparser.contracts.document import Block, BlockKind, CanonicalDocument
 from docparser.contracts.result import CheckResult, FieldResult, PathStep, Step
 from docparser.contracts.values import FieldType, Value, normalize
 from docparser.engines.base import EngineRun
@@ -22,6 +22,33 @@ EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
 
 def needs_ocr_pages(document: CanonicalDocument) -> list[int]:
     return [int(w.split(":")[1]) for w in document.warnings if w.startswith("needs_ocr:")]
+
+
+def pages_with(document: CanonicalDocument, prefix: str) -> list[int]:
+    return [int(w.split(":")[1]) for w in document.warnings if w.startswith(f"{prefix}:")]
+
+
+def ocr_step(document: CanonicalDocument, unread: list[int]) -> PathStep:
+    """Which pages OCR read, with which engine and how sure it was; which it could not read, and why."""
+    read = pages_with(document, "ocr")
+    if not read and not unread:
+        return PathStep(step=Step.ocr, status="skipped", detail="text is native")
+    parts = []
+    if read:
+        scores = sorted(
+            b.ocr_score for b in document.blocks if b.kind is BlockKind.word and b.ocr_score is not None
+        )
+        median = f", median word score {scores[len(scores) // 2]:.2f}" if scores else ""
+        parts.append(f"read pages {read} with {document.parser_versions.get('ocr', 'OCR')}{median}")
+        if low := pages_with(document, "low_ocr"):
+            parts.append(f"low scores on pages {low}")
+        if empty := pages_with(document, "no_text_found"):
+            parts.append(f"no text found on pages {empty}")
+    if unread:
+        parts.append(f"pages {unread} not read (OCR off or its page or time limit reached)")
+    return PathStep(
+        step=Step.ocr, status="failed" if unread and not read else "used", detail="; ".join(parts)
+    )
 
 
 ANY_YEAR = (date(2000, 1, 1), date(2000, 12, 31))  # a leap year, so any printed month and day reads
@@ -238,13 +265,7 @@ def _path(
             step=step, status="failed", detail=f"no value found: {why}" if why else "no value found"
         )
 
-    ocr = (
-        PathStep(
-            step=Step.ocr, status="skipped", detail=f"OCR comes in phase 2; pages needing it: {ocr_pages}"
-        )
-        if ocr_pages
-        else PathStep(step=Step.ocr, status="skipped", detail="text is native")
-    )
+    ocr = ocr_step(document, ocr_pages)
     if checks:
         failed = [c.check for c in checks if not c.passed]
         status = "failed" if failed else "used"

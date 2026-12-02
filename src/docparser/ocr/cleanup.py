@@ -20,11 +20,13 @@ import numpy as np
 
 @dataclass(frozen=True)
 class Settings:
-    """Defaults are what helped on development images (Task 3 of the phase 2 plan): the page outline lifted plain
-    photos from 96.2% to 98.1% of values read; deskew and even lighting did not help docTR and are off."""
+    """Defaults are what helped on development images (phase 2 plan, Tasks 3 and 4): the page outline lifted plain
+    photos from 96.2% to 98.1% of values read. Deskew did not change what docTR reads, but a page tilted by 2 degrees
+    splits one printed line into several layout lines and scrambles the words of names and dates, so it is on. Even
+    lighting did not help and is off."""
 
     outline: bool = True
-    deskew: bool = False
+    deskew: bool = True
     lighting: bool = False
     scale: float = 1.0
 

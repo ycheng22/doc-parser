@@ -54,8 +54,8 @@ def evaluate(
     results: Path | None = None,
     only_in: Path | None = None,
 ) -> None:
-    """Score a system that needs no AI: oracle, native or rules. --system baseline --results FILE scores stored
-    baseline answers, every one counted as confirmed since the baseline shows no doubt."""
+    """Score a system that needs no AI: oracle, native, rules (no OCR) or ocr (rules with OCR). --system baseline
+    --results FILE scores stored baseline answers, every one counted as confirmed since the baseline shows no doubt."""
     from random import Random
 
     from docparser.contracts.result import RunResult
@@ -66,7 +66,7 @@ def evaluate(
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
-    if system not in {"oracle", "native", "rules", "baseline"}:
+    if system not in {"oracle", "native", "rules", "ocr", "baseline"}:
         raise typer.BadParameter(f"unknown system '{system}'")
     if split not in {"dev", "calibration", "test"}:
         raise typer.BadParameter("split is dev, calibration or test")
@@ -90,7 +90,8 @@ def evaluate(
         if system == "oracle":
             run = oracle(truth, schema, error_rate, rng)
         else:
-            run = parse_document(corpus / truth.file, schema, engines=system)
+            engines = "native" if system == "native" else "rules"
+            run = parse_document(corpus / truth.file, schema, engines=engines, ocr=system == "ocr")
         rows.append((truth, run, score_run(schema, truth, run)))
     header = {
         "system": system,
@@ -109,6 +110,7 @@ def run(
     file: Path,
     type: str = typer.Option(..., "--type", help="Schema id, such as pay_stub"),
     engines: str = "rules",
+    ocr: bool = typer.Option(True, "--ocr/--no-ocr", help="Read scans and photos with OCR"),
 ) -> None:
     """Parse one document without AI and show each value with its colour, evidence and path."""
     from docparser.pipeline import parse_document
@@ -118,7 +120,7 @@ def run(
         raise typer.BadParameter(f"unknown type '{type}'")
     if engines not in {"native", "rules"}:
         raise typer.BadParameter("engines is native or rules")
-    result = parse_document(file, registry[f"{type}.v1"], engines=engines)
+    result = parse_document(file, registry[f"{type}.v1"], engines=engines, ocr=ocr)
     if result.error:
         typer.echo(f"rejected: {result.error}", err=True)
         raise typer.Exit(1)
