@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block css %}td, th { border: 0 !important; padding: 2px 4px; } .fine { font-size: 8px; color: #555; }
+.vb { text-align: center; } .vb .val { font-size: 1.3em; font-weight: 700; display: block; } .vb .k { font-size: .78em; }
+.check { border-top: 2px dashed #888; margin-top: 26px; padding-top: 14px; } .amt { border: 1px solid #333; padding: 4px 10px; font-weight: 700; }{% endblock %}
+{% block body %}<section class="page">
+<div class="cols"><div><b>{{ p.v("employer") }}</b><div class="muted">{{ p.c("employer_address") }}</div></div>
+<div class="r">{{ p.kv("pay_date") }}<div class="kv"><span class="k">Pay period</span> {{ p.v("period_start") }}{% if p.has("period_start") %} &ndash; {% endif %}{{ p.v("period_end") }}</div></div></div>
+<div style="margin:14px 0">{{ p.kv("employee") }}<div class="muted">SSN {{ p.c("ssn") }} &middot; Hours this period {{ p.c("hours") }}</div></div>
+<div class="cols"><div><h2>{{ p.labels.earnings }}</h2><table><tr><th>Description<th class="r">Year to date<th class="r">This period</tr>
+{% for n in p.rows("earnings") %}<tr><td>{{ p.cell("earnings", n, "label") }}<td class="r">{{ p.ytd("earnings", n) }}<td class="r">{{ p.cell("earnings", n, "amount") }}</tr>{% endfor %}</table></div>
+<div><h2>{{ p.labels.deductions }}</h2><table><tr><th>Description<th class="r">Year to date<th class="r">This period</tr>
+{% for n in p.rows("deductions") %}<tr><td>{{ p.cell("deductions", n, "label") }}<td class="r">{{ p.ytd("deductions", n) }}<td class="r">{{ p.cell("deductions", n, "amount") }}</tr>{% endfor %}</table></div></div>
+<div class="cols" style="margin-top:22px">{% for f in ["gross_pay", "gross_pay_ytd", "total_deductions", "net_pay"] %}{% if p.has(f) %}<div class="vb"><span class="val">{{ p.v(f) }}</span><span class="k">{{ p.labels[f] }}</span></div>{% endif %}{% endfor %}
+<div class="vb"><span class="val">{{ p.m(p.x("prior_net")) }}</span><span class="k">Last period net</span></div></div>
+<h2>Paid by employer, not from your pay</h2><table>{% for r in p.x("contributions") %}<tr><td>{{ r.label }}<td class="r">{{ p.m(r.amount) }}</tr>{% endfor %}</table>
+<div class="muted">Vacation balance {{ p.c("vacation") }} hrs &middot; Sick balance {{ p.c("sick") }} hrs</div>
+{{ p.note("has_pay_correction") }}{{ p.injection() }}
+<div class="check"><div class="cols"><div>Pay to the order of {{ p.v("employee") }}</div><div class="r"><span class="amt">{{ p.v("net_pay") }}</span></div></div>
+<div class="muted">Direct deposit advice &middot; NON-NEGOTIABLE</div></div>
+<p class="fine">{{ p.c("fine_print") }}</p></section>{% endblock %}

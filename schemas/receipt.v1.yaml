@@ -39,7 +39,7 @@ fields:
     required: true
   - name: returnable
     type: yes_no
-    question: Can the purchase be returned? UNKNOWN if the document does not say.
+    question: Can the purchase be returned for a refund? YES if returns are allowed, even with conditions. NO if sales are final or only exchange or store credit is offered. UNKNOWN if the document does not say.
     semantic: true
 checks:
   - use: sum_equals

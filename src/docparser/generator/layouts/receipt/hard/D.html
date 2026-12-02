@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block css %}.fine { font-size: 8px; } .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; } .row2 div { text-align: center; border: 1px solid #aaa; padding: 3px; } .row2 .k { display: block; font-size: .78em; }{% endblock %}
+{% block body %}{% set orig = p.x("original", []) %}<section class="page desk"><div class="strip"><div class="c" style="font-size:1.3em"><b>{{ p.v("merchant") }}</b></div><div class="c muted">{{ p.c("fine_print") }}</div><hr>
+{% for n in p.rows("items") %}<div class="lead">{{ p.cell("items", n, "label") }}<i></i>{{ p.cell("items", n, "amount") }}</div>{% if orig and orig[n].amount %}<div class="muted" style="padding-left:12px">was {{ p.m(orig[n].amount) }}</div>{% endif %}{% endfor %}<hr>
+<div class="row2">{% for f in ["subtotal", "tax", "tip", "total"] %}{% if p.has(f) %}<div>{{ p.v(f) }}<span class="k">{{ p.labels[f] }}</span></div>{% endif %}{% endfor %}</div><hr>
+{% if p.x("suggested_tips") %}<div class="row2">{% for t in p.x("suggested_tips") %}<div>{{ p.m(t.amount) }}<span class="k">tip {{ t.label }}</span></div>{% endfor %}</div><hr>{% endif %}
+{% if p.x("tendered") %}<div>Paid cash {{ p.m(p.x("tendered")) }}, change {{ p.m(p.x("change")) }}</div>{% else %}<div>Charged to {{ p.c("paid_by") }}</div>{% endif %}
+{% if p.x("saved") %}<div>Savings today {{ p.m(p.x("saved")) }}</div>{% endif %}
+<div class="c" style="margin-top:6px">{{ p.v("date") }} &middot; {{ p.c("time") }} &middot; lane {{ p.c("register") }}</div>{{ p.note("returnable") }}{{ p.injection() }}</div></section>{% endblock %}

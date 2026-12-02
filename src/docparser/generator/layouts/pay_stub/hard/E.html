@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block css %}.fine { font-size: 8px; color: #555; } dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 18px; margin: 10px 0; } dt { font-size: .78em; color: #555; } dd { margin: 0 0 8px; font-weight: 600; }
+ul { margin: 4px 0; padding-left: 18px; } li { margin: 2px 0; } .side { border-left: 3px solid {{ p.accent }}; padding-left: 12px; }{% endblock %}
+{% block body %}<section class="page">
+<div style="text-align:right"><h1>{{ p.v("employer") }}</h1><div class="muted">{{ p.c("employer_address") }}</div></div>
+<dl>{% for f in ["employee", "pay_date", "period_start", "period_end", "gross_pay", "total_deductions", "net_pay", "gross_pay_ytd"] %}{% if p.has(f) %}<div><dt>{{ p.labels[f] }}</dt><dd>{{ p.v(f) }}</dd></div>{% endif %}{% endfor %}</dl>
+<div class="cols"><div><h2>{{ p.labels.earnings }}</h2><ul>{% for n in p.rows("earnings") %}<li>{{ p.cell("earnings", n, "label") }}: this period {{ p.cell("earnings", n, "amount") }}, year to date {{ p.ytd("earnings", n) }}</li>{% endfor %}</ul>
+<h2>{{ p.labels.deductions }}</h2><ul>{% for n in p.rows("deductions") %}<li>{{ p.cell("deductions", n, "label") }}: year to date {{ p.ytd("deductions", n) }}, this period {{ p.cell("deductions", n, "amount") }}</li>{% endfor %}</ul></div>
+<div class="side"><h2>Also on record</h2><p>Net pay so far this year: {{ p.m(p.x("net_ytd")) }}<br>Deductions so far this year: {{ p.m(p.x("deductions_ytd")) }}<br>Your previous net pay: {{ p.m(p.x("prior_net")) }}</p>
+<p>Benefits your employer pays for you:</p><ul>{% for r in p.x("contributions") %}<li>{{ r.label }} {{ p.m(r.amount) }}</li>{% endfor %}</ul>
+<p>Leave: {{ p.c("vacation") }} vacation hours, {{ p.c("sick") }} sick hours. Hours worked: {{ p.c("hours") }}.</p></div></div>
+{{ p.note("has_pay_correction") }}{{ p.injection() }}<p class="fine">{{ p.c("employee_address") }} &middot; {{ p.c("ssn") }} &middot; {{ p.c("fine_print") }}</p></section>{% endblock %}

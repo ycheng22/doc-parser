@@ -33,11 +33,15 @@ def schemas_check(root: Path = Path("schemas")) -> None:
 
 
 @app.command()
-def generate(seed: int = 20261201, per_cell: int = 20, out: Path = Path("data/generated")) -> None:
-    """Generate documents with exact answer keys."""
+def generate(
+    seed: int = 20261201, per_cell: int = 20, out: Path = Path("data/generated"), difficulty: str = "plain"
+) -> None:
+    """Generate documents with exact answer keys. --difficulty hard adds long, crowded, rough documents."""
     from docparser.generator.corpus import build_corpus
 
-    typer.echo(f"{build_corpus(seed, per_cell, out)} documents in {out.as_posix()}")
+    if difficulty not in {"plain", "hard"}:
+        raise typer.BadParameter("difficulty is plain or hard")
+    typer.echo(f"{build_corpus(seed, per_cell, out, difficulty)} documents in {out.as_posix()}")
 
 
 @app.command()

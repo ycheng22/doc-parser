@@ -60,7 +60,7 @@ fields:
     required: true
   - name: has_pay_correction
     type: yes_no
-    question: Does this pay stub include a correction or adjustment for an earlier pay period? UNKNOWN if the document does not say.
+    question: Does this pay stub include a correction or adjustment of pay for an earlier pay period? An adjustment that is not about pay, such as an address change, does not count. UNKNOWN if the document does not say.
     semantic: true
 checks:
   - use: sum_equals

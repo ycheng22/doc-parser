@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from markupsafe import Markup
 
 from docparser.contracts.values import FieldType
+from docparser.generator.handwriting import WRITTEN, font_face
 from docparser.generator.households import DocData, us_date
 from docparser.generator.labels import SCHEMAS, labels_for
 from docparser.registry.loader import load_registry
@@ -80,6 +81,8 @@ class Printer:
         if value is None:
             return Markup("")
         text = self.show(self.schema.field(field).type, value)
+        if field in WRITTEN and "pen" in self.doc.context:
+            return Markup('<span class="pen" data-field="{}">{}</span>').format(field, text)
         return Markup('<span data-field="{}">{}</span>').format(field, text)
 
     def kv(self, field: str, tag: str = "div") -> Markup:
@@ -137,7 +140,83 @@ class Printer:
     def c(self, key: str) -> str:
         return self.doc.context[key]
 
+    def pen_css(self) -> Markup:
+        """Style for handwritten values; empty when nothing is handwritten."""
+        if "pen" not in self.doc.context:
+            return Markup("")
+        c = self.doc.context
+        return Markup(
+            "{} .pen {{ font-family: 'Pen'; font-size: 1.7em; color: {}; display: inline-block; "
+            "transform: rotate({}deg); line-height: 1; }}"
+        ).format(Markup(font_face(c["pen"])), c["ink"], c["tilt"])
 
-def to_html(doc: DocData, layout: str, rng: Random) -> str:
+    # Used by hard layouts only.
+
+    def charged(self) -> Markup:
+        """The amount on the card slip: the total, or the amount before a handwritten tip."""
+        return Markup(self.m(self.x("before_tip"))) if "pen" in self.doc.context else self.v("total")
+
+    def x(self, key: str, default: object = None) -> object:
+        """A distracting value; never part of the answer key."""
+        return self.doc.extras.get(key, default)
+
+    def m(self, value: str | None) -> str:
+        """Money that answers nothing, in this document's style."""
+        return "" if value is None else self.show_money(value)
+
+    def split(self, table: str, pages: int, first: int, rows: list[int] | None = None) -> list[list[int]]:
+        """Rows over `pages` pages, `first` of them on page one."""
+        rows = self.rows(table) if rows is None else rows
+        first = min(first, len(rows))
+        per = -(-(len(rows) - first) // max(pages - 1, 1))
+        rest = rows[first:]
+        return [rows[:first]] + [rest[i : i + per] for i in range(0, len(rest), per)]
+
+    def spread(self, table: str, first: int, rows: list[int] | None = None) -> list[list[int]]:
+        """A long table over 4 to 6 pages."""
+        pages = min(6, max(4, -(-len(self.rows(table)) // 28)))
+        return self.split(table, pages, first, rows)
+
+    def money_in_first(self) -> list[int]:
+        """Transaction rows with money in first, then money out, each in date order."""
+        rows = self.rows("transactions")
+        return [n for n in rows if not self.is_out(n)] + [n for n in rows if self.is_out(n)]
+
+    def by_date(self, rows: list[int]) -> list[tuple[Markup, list[int]]]:
+        """Rows grouped by date; the date is printed once and answers every row in its group."""
+        groups: list[tuple[str, list[int]]] = []
+        for n in rows:
+            day = self.doc.fields["transactions"][n]["date"]
+            if groups and groups[-1][0] == day:
+                groups[-1][1].append(n)
+            else:
+                groups.append((day, [n]))
+        return [
+            (
+                Markup('<span data-field="{}">{}</span>').format(
+                    " ".join(f"transactions.{n}.date" for n in members), self.show_date(day)
+                ),
+                members,
+            )
+            for day, members in groups
+        ]
+
+    def daily_totals(self, rows: list[int]) -> dict[int, str]:
+        """For the last row of each date: the day's net change, printed as a distractor."""
+        found: dict[int, str] = {}
+        for _, members in self.by_date(rows):
+            amounts = [Decimal(self.doc.fields["transactions"][n]["amount"]) for n in members]
+            found[members[-1]] = self.show_money(f"{sum(amounts, Decimal(0)):.2f}")
+        return found
+
+    def balance(self, n: int) -> str:
+        """Running balance after row n, from the true opening balance."""
+        rows = self.doc.fields["transactions"][: n + 1]
+        running = Decimal(self.doc.context["opening"]) + sum((Decimal(t["amount"]) for t in rows), Decimal(0))
+        return self.show_money(f"{running:.2f}")
+
+
+def to_html(doc: DocData, layout: str, rng: Random, difficulty: str = "plain") -> str:
     printer = Printer(doc, layout, rng)
-    return _env.get_template(f"{doc.document_type}/{layout}.html").render(p=printer, f=doc.fields)
+    folder = doc.document_type if difficulty == "plain" else f"{doc.document_type}/{difficulty}"
+    return _env.get_template(f"{folder}/{layout}.html").render(p=printer, f=doc.fields, rng=rng)

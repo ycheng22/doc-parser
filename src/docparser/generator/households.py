@@ -98,6 +98,7 @@ class DocData(Model):
 
     notes holds printed sentences by key; a key that is a field name answers that field.
     row_answers says which table row answers a yes/no field, such as "earnings.2".
+    context holds printed text that answers nothing; extras holds printed values that answer nothing.
     """
 
     document_type: str
@@ -107,6 +108,7 @@ class DocData(Model):
     notes: dict[str, str] = {}
     row_answers: dict[str, str] = {}
     context: dict[str, str] = {}
+    extras: dict[str, Value] = {}  # distracting values: printed, never in the answer key
     planted: list[str] = []
 
 

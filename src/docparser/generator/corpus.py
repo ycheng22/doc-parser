@@ -11,15 +11,16 @@ import pypdfium2
 from PIL import Image
 
 from docparser.contracts.locations import Location
-from docparser.contracts.truth import Format, Split, Truth, TruthField
+from docparser.contracts.truth import Difficulty, Format, Split, Truth, TruthField
 from docparser.generator.bank_statement import bank_statements
 from docparser.generator.degrade import degrade, move_box
+from docparser.generator.hard import harden_all
 from docparser.generator.households import DocData, make_household
 from docparser.generator.html import LAYOUTS, to_html
 from docparser.generator.pay_stub import pay_stubs
 from docparser.generator.planted import KINDS, plant
 from docparser.generator.receipt import receipts
-from docparser.generator.render import Renderer, clean_pdf
+from docparser.generator.render import LayoutError, Renderer, clean_pdf
 from docparser.generator.sheets import to_csv, to_xlsx
 
 FORMATS: dict[str, list[Format]] = {
@@ -33,13 +34,17 @@ _PDFIUM = threading.Lock()  # PDFium crashes when used from two threads
 TRANSACTIONS_ONLY_CSV = {"C", "D"}
 
 
-def _documents(seed: int, layout: str) -> Iterator[DocData]:
+HARD_HOUSEHOLDS = 10_000_000  # hard documents come from other households than plain ones
+
+
+def _documents(seed: int, layout: str, difficulty: Difficulty = "plain") -> Iterator[DocData]:
     """Endless documents from households used by this layout only."""
-    n = seed * 1000 + LAYOUTS.index(layout) * 100_000_000
+    n = seed * 1000 + LAYOUTS.index(layout) * 100_000_000 + (HARD_HOUSEHOLDS if difficulty == "hard" else 0)
     while True:
         household = make_household(n)
         stubs, bought = pay_stubs(household, 6), receipts(household, 8)
-        yield from stubs + bought + bank_statements(household, stubs, bought, 3)
+        docs = stubs + bought + bank_statements(household, stubs, bought, 3)
+        yield from harden_all(docs) if difficulty == "hard" else docs
         n += 1
 
 
@@ -59,12 +64,17 @@ def _pages_to_pdf(images: list[Image.Image]) -> bytes:
 
 
 def _make(
-    doc: DocData, file_format: str, layout: str, rng: Random, renderer: Renderer
+    doc: DocData,
+    file_format: str,
+    layout: str,
+    rng: Random,
+    renderer: Renderer,
+    difficulty: Difficulty = "plain",
 ) -> tuple[bytes, dict[str, list[Location]], int]:
     if file_format in {"xlsx", "csv"}:
         data, places = (to_xlsx if file_format == "xlsx" else to_csv)(doc, layout, rng)
         return data, places, 1
-    made = renderer.render(to_html(doc, layout, rng))
+    made = renderer.render(to_html(doc, layout, rng, difficulty))
     if file_format == "pdf":
         return made.pdf, dict(made.boxes), len(made.pages)
     images, matrices, sizes = [], [], []
@@ -106,12 +116,12 @@ def _truth_fields(
     return found
 
 
-def build_corpus(seed: int, per_cell: int, out: Path) -> int:
+def build_corpus(seed: int, per_cell: int, out: Path, difficulty: Difficulty = "plain") -> int:
     truths: list[Truth] = []
     with Renderer() as renderer:
         for layout in LAYOUTS:
             waiting = {(t, f): per_cell for t, formats in FORMATS.items() for f in formats}
-            for doc in _documents(seed, layout):
+            for doc in _documents(seed, layout, difficulty):
                 file_format = next(
                     (f for f in FORMATS[doc.document_type] if waiting[doc.document_type, f]), None
                 )
@@ -123,8 +133,11 @@ def build_corpus(seed: int, per_cell: int, out: Path) -> int:
                 n = per_cell - waiting[doc.document_type, file_format] - 1
                 rng = Random(f"{seed}:{doc.document_type}:{file_format}:{layout}:{n}")
                 doc = plant(doc, rng, _allowed_problems(doc.document_type, file_format, layout))
-                data, places, pages = _make(doc, file_format, layout, rng, renderer)
                 path = Path(doc.document_type) / file_format / layout / f"{n:03}.{EXTENSION[file_format]}"
+                try:
+                    data, places, pages = _make(doc, file_format, layout, rng, renderer, difficulty)
+                except LayoutError as error:
+                    raise LayoutError(f"{difficulty} {path.as_posix()}: {error}") from error
                 (out / path).parent.mkdir(parents=True, exist_ok=True)
                 (out / path).write_bytes(data)
                 truths.append(
@@ -139,10 +152,11 @@ def build_corpus(seed: int, per_cell: int, out: Path) -> int:
                         pages=pages,
                         fields=_truth_fields(doc, places, optional=file_format in {"xlsx", "csv"}),
                         planted=doc.planted,
+                        difficulty=difficulty,
                     )
                 )
     truths.sort(key=lambda t: t.file)
-    lines = [t.model_dump_json() for t in truths]
+    lines = [t.model_dump_json(exclude={"difficulty"} if t.difficulty == "plain" else None) for t in truths]
     (out / "manifest.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(truths)
 

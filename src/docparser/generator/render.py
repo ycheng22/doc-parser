@@ -13,10 +13,10 @@ STEADY = ["--disable-gpu", "--disable-lcd-text", "--font-render-hinting=none", "
 
 _BOXES = """() => [...document.querySelectorAll('.page')].flatMap((page, i) => {
   const p = page.getBoundingClientRect();
-  return [...page.querySelectorAll('[data-field]')].flatMap(e => [...e.getClientRects()].map(r => [
-    e.dataset.field, i + 1, (r.left - p.left) / p.width, (r.top - p.top) / p.height,
-    (r.right - p.left) / p.width, (r.bottom - p.top) / p.height]));
-})"""
+  return [...page.querySelectorAll('[data-field]')].flatMap(e => e.dataset.field.split(' ').flatMap(f => [...e.getClientRects()].map(r => [
+    f, i + 1, (r.left - p.left) / p.width, (r.top - p.top) / p.height,
+    (r.right - p.left) / p.width, (r.bottom - p.top) / p.height])));
+})"""  # one element may print the value of several fields, named with spaces between
 _OVERFLOW = "() => [...document.querySelectorAll('.page')].some(p => p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1)"
 
 
