@@ -167,7 +167,7 @@ The final review showed the hole is wider than this one receipt. When tax and ti
 "subtotal + tax + tip = total" only shows that two printed strings were read alike, and OCR misreads the same glyphs
 the same way. The rule is now general, not tuned to this receipt: **an equality confirms nothing when two of its inputs
 cite the same block, or when it has a single non-zero part against its total and any input was read by OCR.** The
-receipt's total is now yellow. The rule changed no development number and no native result. Calibration was seen for
+receipt's total is now yellow. With all review fixes in, development still has no wrong green and native results are unchanged. Calibration was seen for
 this one rule, which is why the table shows both runs.
 
 Hard calibration photos are the weakest group: 19.7% accuracy and 33% precision, with every wrong value flagged.
