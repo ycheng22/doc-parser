@@ -51,25 +51,57 @@ def evaluate(
     corpus: Path = Path("data/generated"),
     split: str = "dev",
     out: Path = Path("runs/evaluate"),
+    results: Path | None = None,
+    only_in: Path | None = None,
 ) -> None:
-    """Score a system that needs no AI. Only the oracle exists so far."""
+    """Score a system that needs no AI: oracle, native or rules. --system baseline --results FILE scores stored
+    baseline answers, every one counted as confirmed since the baseline shows no doubt."""
     from random import Random
 
+    from docparser.contracts.result import RunResult
     from docparser.evaluation.compare import score_run
     from docparser.evaluation.oracle import oracle
     from docparser.evaluation.report import write_report
+    from docparser.evaluation.trust import trust_sections
     from docparser.generator.corpus import read_manifest
+    from docparser.pipeline import parse_document
 
-    if system != "oracle":
+    if system not in {"oracle", "native", "rules", "baseline"}:
         raise typer.BadParameter(f"unknown system '{system}'")
+    if split not in {"dev", "calibration", "test"}:
+        raise typer.BadParameter("split is dev, calibration or test")
+    if system == "baseline" and results is None:
+        raise typer.BadParameter("--system baseline needs --results")
     registry, rng, rows = load_registry(), Random(0), []
-    for truth in read_manifest(corpus):
-        if truth.split == split:
-            schema = registry[f"{truth.document_type}.v1"]
+    truths = [t for t in read_manifest(corpus) if t.split == split]
+    if only_in is not None:  # the documents another run measured, such as the AI baseline
+        lines = only_in.read_text(encoding="utf-8").splitlines()
+        wanted = {RunResult.model_validate_json(line).document_id for line in lines}
+        truths = [t for t in truths if t.document_id in wanted]
+    if system == "baseline":
+        by_id = {t.document_id: t for t in truths}
+        for line in results.read_text(encoding="utf-8").splitlines():
+            run = RunResult.model_validate_json(line)
+            if run.document_id in by_id:
+                truth = by_id[run.document_id]
+                rows.append((truth, run, score_run(registry[f"{truth.document_type}.v1"], truth, run)))
+    for truth in truths if system != "baseline" else []:
+        schema = registry[f"{truth.document_type}.v1"]
+        if system == "oracle":
             run = oracle(truth, schema, error_rate, rng)
-            rows.append((truth, run, score_run(schema, truth, run)))
-    header = {"system": system, "split": split, "error_rate": str(error_rate)}
-    typer.echo(write_report(rows, out, header).as_posix())
+        else:
+            run = parse_document(corpus / truth.file, schema, engines=system)
+        rows.append((truth, run, score_run(schema, truth, run)))
+    header = {
+        "system": system,
+        "corpus": corpus.as_posix(),
+        "split": split,
+        "cost_usd": "0" if system != "baseline" else "see baseline report",
+    }
+    if system == "oracle":
+        header["error_rate"] = str(error_rate)
+    sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
+    typer.echo(write_report(rows, out, header, sections).as_posix())
 
 
 @app.command()
