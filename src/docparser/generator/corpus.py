@@ -23,14 +23,32 @@ from docparser.generator.planted import KINDS, plant
 from docparser.generator.receipt import receipts
 from docparser.generator.render import LayoutError, Renderer, clean_pdf
 from docparser.generator.sheets import to_csv, to_xlsx
+from docparser.generator.text_formats import to_json, to_xml
 
 FORMATS: dict[str, list[Format]] = {
     "pay_stub": ["pdf", "scan"],
-    "bank_statement": ["pdf", "xlsx", "csv"],
+    "bank_statement": ["pdf", "xlsx", "csv", "json", "xml"],
     "receipt": ["photo"],
 }
 SPLIT: dict[str, Split] = {"A": "dev", "B": "dev", "C": "calibration", "D": "calibration", "E": "test"}
-EXTENSION = {"pdf": "pdf", "scan": "pdf", "photo": "jpg", "xlsx": "xlsx", "csv": "csv"}
+EXTENSION = {
+    "pdf": "pdf",
+    "scan": "pdf",
+    "photo": "jpg",
+    "xlsx": "xlsx",
+    "csv": "csv",
+    "json": "json",
+    "xml": "xml",
+    "docx": "docx",
+    "html": "html",
+    "md": "md",
+}
+STRUCTURED = {
+    "xlsx",
+    "csv",
+    "json",
+    "xml",
+}  # formats without hidden text, where a variant may leave fields out
 _PDFIUM = threading.Lock()  # PDFium crashes when used from two threads
 TRANSACTIONS_ONLY_CSV = {"C", "D"}
 
@@ -53,9 +71,9 @@ def _documents(seed: int, layout: str, difficulty: Difficulty = "plain") -> Iter
 
 def _allowed_problems(document_type: str, file_format: str, layout: str) -> list[str]:
     kinds = list(KINDS[document_type])
-    if file_format == "csv":
+    if file_format in {"csv", "json", "xml"}:
         kinds.remove("injection_hidden")
-        if layout in TRANSACTIONS_ONLY_CSV:
+        if file_format == "csv" and layout in TRANSACTIONS_ONLY_CSV:
             kinds = ["duplicate_row"]
     return kinds
 
@@ -74,8 +92,9 @@ def _make(
     renderer: Renderer,
     difficulty: Difficulty = "plain",
 ) -> tuple[bytes, dict[str, list[Location]], int]:
-    if file_format in {"xlsx", "csv"}:
-        data, places = (to_xlsx if file_format == "xlsx" else to_csv)(doc, layout, rng)
+    if file_format in STRUCTURED:
+        writer = {"xlsx": to_xlsx, "csv": to_csv, "json": to_json, "xml": to_xml}[file_format]
+        data, places = writer(doc, layout, rng)
         return data, places, 1
     made = renderer.render(to_html(doc, layout, rng, difficulty))
     if file_format == "pdf":
@@ -153,7 +172,7 @@ def build_corpus(seed: int, per_cell: int, out: Path, difficulty: Difficulty = "
                         split=SPLIT[layout],
                         household=doc.household,
                         pages=pages,
-                        fields=_truth_fields(doc, places, optional=file_format in {"xlsx", "csv"}),
+                        fields=_truth_fields(doc, places, optional=file_format in STRUCTURED),
                         planted=doc.planted,
                         difficulty=difficulty,
                     )

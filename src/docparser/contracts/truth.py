@@ -6,7 +6,7 @@ from docparser.contracts.base import Model
 from docparser.contracts.locations import Location
 from docparser.contracts.values import Value
 
-Format = Literal["pdf", "scan", "photo", "xlsx", "csv"]
+Format = Literal["pdf", "scan", "photo", "xlsx", "csv", "json", "xml", "docx", "html", "md"]
 Split = Literal["dev", "calibration", "test"]
 Difficulty = Literal["plain", "hard"]
 

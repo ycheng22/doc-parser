@@ -29,6 +29,7 @@ class Reason(StrEnum):
     too_many_pages = "too_many_pages"
     expands_too_much = "expands_too_much"
     legacy_office = "legacy_office"
+    unsafe = "unsafe"  # asks the reader to fetch or expand something, such as an XML entity
 
 
 class Rejected(Exception):
@@ -144,7 +145,7 @@ def _content_type(data: bytes, claimed: str) -> str | None:
             return DOCX
         return "application/zip"
     if claimed in TEXT_TYPES:
-        return claimed if _decode(data) is not None else _guess(data)
+        return claimed if decode_text(data) is not None else _guess(data)
     return _guess(data)
 
 
@@ -152,10 +153,10 @@ def _guess(data: bytes) -> str | None:
     try:
         return puremagic.from_string(data, mime=True) or None
     except puremagic.PureError:
-        return "text/plain" if _decode(data) is not None else None
+        return "text/plain" if decode_text(data) is not None else None
 
 
-def _decode(data: bytes) -> str | None:
+def decode_text(data: bytes) -> str | None:
     """Text in UTF-8 (with or without byte-order mark) or UTF-16 with one; None for binary content."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
@@ -250,7 +251,7 @@ def _cell(address: str) -> tuple[int, int]:
 
 
 def _check_text(data: bytes, media_type: str) -> None:
-    text = _decode(data)
+    text = decode_text(data)
     if text is None:
         raise Rejected(Reason.corrupt, "the file is not readable text")
     if media_type == "application/json":
