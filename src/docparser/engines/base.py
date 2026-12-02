@@ -53,6 +53,17 @@ def read(field_type: FieldType, block: Block, period: Period = None) -> str | No
     return normalize(field_type, block.text, period=period)
 
 
+def read_text(field: FieldSpec | ColumnSpec, text: str, period: Period = None) -> str | None:
+    """Printed text as the field's value; a field with a pattern takes its first group (or whole match)."""
+    pattern = getattr(field, "pattern", None)
+    if pattern:
+        match = re.search(pattern, text)
+        if match is None:
+            return None
+        text = match.group(1) if match.groups() else match.group(0)
+    return normalize(field.type, text, period=period)
+
+
 def candidate(
     engine: Engine, field: FieldSpec, value: Value, blocks: list[Block], raw: str | None = None
 ) -> Candidate:

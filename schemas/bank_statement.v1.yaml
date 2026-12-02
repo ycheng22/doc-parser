@@ -12,6 +12,7 @@ fields:
     type: text
     question: What are the last four digits of the account number (digits only)?
     labels: [Account, Account number, Account ending in]
+    pattern: '(\d{4})\s*$'
   - name: period_start
     type: date
     question: What is the first day of the statement period?

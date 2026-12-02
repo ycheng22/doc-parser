@@ -223,7 +223,7 @@ def _tables(number: int, lines: list[list[dict]], line_cells: list[list[Block]])
                 for cell in mine:
                     grid.setdefault((row, _column(cell, columns)), cell)
             rows = _data_rows(grid, 1, list(range(1, len(header) + 1)), row)
-            if len(rows) < 2:
+            if not rows:  # one row is enough: the last row of a long table may stand alone on its page
                 continue
             taken.update(grid[r, k].id for r in rows for k in range(1, len(header) + 1) if (r, k) in grid)
             tables.append(

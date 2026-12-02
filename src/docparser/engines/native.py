@@ -19,6 +19,7 @@ from docparser.engines.base import (
     label_of,
     period_from,
     read,
+    read_text,
     scalar_fields,
 )
 from docparser.intake.inspect import XLSX
@@ -67,7 +68,7 @@ def _beside_label(field: FieldSpec, document: CanonicalDocument) -> list[Candida
         for value_block in (right, below):
             if not _usable(value_block):
                 continue
-            value = read(field.type, value_block)
+            value = read(field.type, value_block) if not field.pattern else read_text(field, value_block.text)
             if value is not None:
                 found.append(candidate(Engine.native, field, value, [label, value_block]))
                 break
@@ -99,7 +100,7 @@ def _keyed(field: FieldSpec, document: CanonicalDocument, in_tables: set[str]) -
         key = re.sub(r"\[\d+\]$", "", block.id.rsplit("/", 1)[-1]).lstrip("@")
         if label_of(key, field.labels) is None:
             continue
-        value = read(field.type, block)
+        value = read(field.type, block) if not field.pattern else read_text(field, block.text)
         if value is not None:
             found.append(candidate(Engine.native, field, value, [block], raw=block.text))
     return found
