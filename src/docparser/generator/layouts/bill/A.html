@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}
+{% macro table() %}<h2>{{ p.labels.lines }}</h2><table><tr><th>Description<th class="r">Amount</tr>{% for n in p.rows("lines") %}<tr><td>{{ p.cell("lines", n, "description") }}<td class="r">{{ p.cell("lines", n, "amount") }}</tr>{% endfor %}</table>{% endmacro %}
+{% block body %}<section class="page"><div class="bar"><b style="font-size:1.3em">{{ p.v("vendor") }}</b></div>
+<div class="cols" style="margin-top:14px"><div class="muted">{{ p.c("holder") }}<br>{{ p.c("address") }}<br>Customer account {{ p.c("account") }}</div><div class="r"><h1>Invoice</h1></div></div>
+<div class="box" style="margin:14px 0">{{ p.kv("invoice_number") }}{{ p.kv("issue_date") }}{{ p.kv("due_date") }}{{ p.kv("amount_due") }}</div>
+{{ table() }}
+<table style="width:55%;margin:10px 0 0 45%"><tr><td>Subtotal<td class="r">{{ p.m(p.x("subtotal")) }}</tr>{% if p.has("tax") %}<tr><td>{{ p.labels.tax }}<td class="r">{{ p.v("tax") }}</tr>{% endif %}<tr><td><b>{{ p.labels.amount_due }}</b><td class="r">{{ p.v("amount_due") }}</tr></table>
+<p class="muted">Last payment received {{ p.show_date(p.x("last_payment_date")) }}: {{ p.m(p.x("last_payment")) }}. A late fee of {{ p.m(p.x("late_fee")) }} applies to payments received after the due date.</p>
+{{ p.note("autopay") }}{{ p.others() }}{{ p.injection() }}</section>{% endblock %}

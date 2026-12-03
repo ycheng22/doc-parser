@@ -88,6 +88,26 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "respond_by": (["Deadline"], ["Reply before"]),
         "response_days": (["Time allowed"], ["Days to reply"]),
     },
+    "bill": {
+        "vendor": (["Company"], ["Remit to"]),
+        "invoice_number": (["Bill ref"], ["Document number"]),
+        "issue_date": (["Billing date"], ["Invoice dated"]),
+        "due_date": (["Settle by"], ["Remit by"]),
+        "lines": (["Billed items"], ["Itemized charges"]),
+        "tax": (["Sales levy"], ["Government charges"]),
+        "amount_due": (["Total owed"], ["Pay this total"]),
+    },
+    "insurance_policy": {
+        "insurer": (["Underwriter"], ["Carrier"]),
+        "policy_number": (["Contract number"], ["Coverage ID"]),
+        "insured": (["Covered party"], ["Policy owner"]),
+        "start_date": (["Inception date"], ["Term begins"]),
+        "end_date": (["Lapse date"], ["Term ends"]),
+        "annual_premium": (["Yearly cost"], ["Premium due for the term"]),
+        "deductible": (["Out-of-pocket amount"], ["You pay first"]),
+        "coverage_limit": (["Insured amount"], ["Most we will pay"]),
+        "installments": (["Billing plan"], ["Payments due"]),
+    },
 }
 
 

@@ -1,0 +1,5 @@
+{% extends "insurance_policy/_base.html" %}{% block declarations %}<h1>{{ p.v("insurer") }}</h1><div class="muted">{{ p.c("kind") }} policy, Declarations page. Insured location: {{ p.c("address") }}</div>
+<table style="margin:12px 0"><tr><th>Item<th>Detail</tr>
+<tr><td>{{ p.labels.policy_number }}<td>{{ p.v("policy_number") }}</tr><tr><td>{{ p.labels.insured }}<td>{{ p.v("insured") }}</tr><tr><td>{{ p.labels.start_date }}<td>{{ p.v("start_date") }}</tr><tr><td>{{ p.labels.end_date }}<td>{{ p.v("end_date") }}</tr>
+<tr><td>{{ p.labels.annual_premium }}<td>{{ p.v("annual_premium") }}</tr>{% if p.has("deductible") %}<tr><td>{{ p.labels.deductible }}<td>{{ p.v("deductible") }}</tr>{% endif %}<tr><td>{{ p.labels.coverage_limit }}<td>{{ p.v("coverage_limit") }}</tr>
+<tr><td>Liability limit<td>{{ p.m(p.x("liability")) }}</tr><tr><td>Medical payments limit<td>{{ p.m(p.x("medical")) }}</tr>{% if p.c("zone") %}<tr><td>Flood zone<td>{{ p.c("zone") }}</tr>{% endif %}</table>{% endblock %}

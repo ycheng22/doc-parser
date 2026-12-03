@@ -70,6 +70,78 @@ CARD_MERCHANTS = [
     ("MOSSBY PET SUPPLY", 15, 90),
     ("TRELLWAY TRANSIT", 10, 40),
 ]
+BILL_VENDORS = [
+    (
+        "Halcyon Valley Power and Light",
+        [
+            ("Electricity usage", 40, 190),
+            ("Delivery charge", 12, 45),
+            ("Service fee", 5, 15),
+            ("Green energy program", 3, 12),
+        ],
+    ),
+    (
+        "Brindlemoor Water Works",
+        [
+            ("Water usage", 25, 90),
+            ("Sewer service", 20, 70),
+            ("Stormwater fee", 5, 18),
+            ("Meter service", 4, 11),
+        ],
+    ),
+    (
+        "Quillstone Internet Services",
+        [
+            ("Internet 500 plan", 49, 90),
+            ("Equipment rental", 8, 15),
+            ("Static address", 5, 10),
+            ("Streaming add-on", 10, 25),
+        ],
+    ),
+    (
+        "Tarnwick Waste Services",
+        [
+            ("Weekly trash pickup", 22, 45),
+            ("Recycling service", 6, 14),
+            ("Yard waste cart", 8, 18),
+            ("Bulk pickup", 25, 60),
+        ],
+    ),
+    (
+        "Pellard Dental Associates",
+        [
+            ("Cleaning and exam", 80, 180),
+            ("X-rays", 30, 120),
+            ("Filling", 120, 340),
+            ("Fluoride treatment", 20, 45),
+        ],
+    ),
+    (
+        "Orvane Landscaping Co.",
+        [
+            ("Lawn mowing", 45, 95),
+            ("Hedge trimming", 30, 80),
+            ("Mulch delivery", 60, 140),
+            ("Leaf cleanup", 50, 120),
+        ],
+    ),
+    (
+        "Saffron Plumbing and Heating",
+        [
+            ("Service call", 60, 120),
+            ("Labor, 2 hours", 120, 260),
+            ("Replacement valve", 25, 85),
+            ("Water heater flush", 70, 150),
+        ],
+    ),
+]
+INSURERS = [
+    "Quillhaven Mutual Insurance",
+    "Brackenmoor Home and Property Co.",
+    "Tessarine Casualty Group",
+    "Pinecrest Shield Insurance",
+    "Alderwick Mutual",
+]
 NOTICE_TAX_OFFICES = [
     "Department of Revenue of Quintarro County",
     "Marrowby Revenue Collection Office",
