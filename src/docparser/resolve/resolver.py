@@ -92,6 +92,14 @@ def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: Fiel
     blocks = {b.id: b for b in document.blocks}
     cited: list[Block] = [blocks[i] for e in candidate.evidence for i in e.block_ids if i in blocks]
     named = [i for e in candidate.evidence for i in e.block_ids]
+    if candidate.engine is Engine.vision_ai:  # a place on a page, read from the image: no text to contain it
+        places = [e.location for e in candidate.evidence if e.location is not None]
+        return (
+            bool(places)
+            and all(p.kind == "page_box" and 1 <= p.page <= document.pages for p in places)
+            and len(cited) == len(named)
+            and not any(b.hidden for b in cited)
+        )
     if spec is not None and spec.type is FieldType.yes_no and candidate.value == "UNKNOWN" and not named:
         return True
     if not named or len(cited) != len(named) or any(b.hidden for b in cited):
@@ -156,6 +164,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             groups[key] += 1
             first.setdefault(key, found.value)
         options[spec.name] = [first[k] for k, _ in groups.most_common()]
+    table_rule = _vision_tables(document, schema, candidates, options)
 
     chosen, settled, conflict = _choose(schema, options, text)
     values = {name: value for name, value in chosen.items()}
@@ -248,6 +257,15 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             needs_ocr=bool(ocr_pages),
             inputs_on_ocr=any(f in on_ocr and not agreement[f] for f in inputs),
         )
+        if spec.name in table_rule and color is not Color.red:
+            # vision and OCR read the same amounts and dates: green only when every description agrees as well and
+            # an equality confirms the amounts
+            pinned = any(
+                c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+                for c in mine
+            )
+            green = table_rule[spec.name] and pinned and not ocr_pages
+            color, reason = (Color.green, Reason.confirmed) if green else (Color.yellow, Reason.likely)
         if capped and color is Color.green:
             color, reason = Color.yellow, Reason.likely
         backing = next(
@@ -272,6 +290,41 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             evidence=backing.evidence if backing else [],
         )
     return results
+
+
+def _vision_tables(
+    document: CanonicalDocument,
+    schema: DocSchema,
+    candidates: dict[str, list[Candidate]],
+    options: dict[str, list[Value]],
+) -> dict[str, bool]:
+    """Tables read by OCR where vision agrees on every money and date cell, row for row. Vision's reading is chosen,
+    because it reads text in context, and the OCR reading no longer counts as disagreeing. The value says whether
+    every text cell agrees too."""
+    by_id = {b.id: b for b in document.blocks}
+    found = {}
+    for spec in schema.fields:
+        if spec.type is not FieldType.table:
+            continue
+        accepted = [c for c in candidates[spec.name] if not c.rejected_reason]
+        seen = [c for c in accepted if c.engine is Engine.vision_ai]
+        ocr = [
+            c
+            for c in accepted
+            if c.engine is not Engine.vision_ai
+            and any(by_id[i].origin is Origin.ocr for e in c.evidence for i in e.block_ids if i in by_id)
+        ]
+        if not seen or not ocr or not isinstance(seen[0].value, list):
+            continue
+        numbers = [c for c in spec.columns if c.type in {FieldType.money, FieldType.date}]
+
+        def amounts(rows: list, numbers: list = numbers) -> list:
+            return [tuple(_canonical(c.type, row.get(c.name)) for c in numbers) for row in rows]
+
+        if all(isinstance(c.value, list) and amounts(c.value) == amounts(seen[0].value) for c in ocr):
+            found[spec.name] = all(_key(spec, c.value) == _key(spec, seen[0].value) for c in ocr)
+            options[spec.name] = [seen[0].value]
+    return found
 
 
 def _choose(
