@@ -38,10 +38,12 @@ def cited_blocks(candidate: Candidate, document: CanonicalDocument) -> list[Bloc
 
 
 def independent(a: Candidate, b: Candidate, document: CanonicalDocument) -> bool:
-    """Code and text AI are independent only when every block either cites is native (characters cannot be misread);
-    vision is independent of any reading of text; anything else is one reading."""
+    """Code and text AI are independent only when every block either cites is native (characters cannot be misread).
+    Vision is independent of a code reading of OCR text, but not of text AI: when text AI chose the value, the crop is
+    placed where text AI pointed, so vision only re-reads the characters text AI picked, not which value is the
+    field's. Anything else is one reading."""
     kinds = {KIND.get(a.engine), KIND.get(b.engine)}
-    if None in kinds or len(kinds) == 1:
+    if None in kinds or len(kinds) == 1 or kinds == {"vision", "text"}:
         return False
     if "vision" in kinds:
         return True

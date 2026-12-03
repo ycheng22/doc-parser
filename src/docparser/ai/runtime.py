@@ -24,12 +24,15 @@ class AIRuntime:
         self.per_document_usd = per_document_usd
         self.spent_usd = Decimal(0)
         self.notes: list[str] = []
+        self.by_task: dict[str, int] = {}  # this document's requests per task
+        self.cost_by_task: dict[str, Decimal] = {}
         self.calls = 0  # requests handed to the provider this run, replayed or paid
         self._failures = 0
 
     def start_document(self) -> None:
         self.spent_usd = Decimal(0)
         self.notes = []
+        self.by_task, self.cost_by_task = {}, {}
 
     def ask(self, request: AIRequest) -> AIResponse | None:
         if self._failures >= BREAKER_FAILURES:
@@ -39,6 +42,15 @@ class AIRuntime:
             self.notes.append("document AI budget reached")
             return None
         self.calls += 1
+        self.by_task[request.task] = self.by_task.get(request.task, 0) + 1
+        before = self.spent_usd
+        try:
+            return self._ask(request)
+        finally:
+            spent = self.spent_usd - before
+            self.cost_by_task[request.task] = self.cost_by_task.get(request.task, Decimal(0)) + spent
+
+    def _ask(self, request: AIRequest) -> AIResponse | None:
         try:
             response = self.provider.complete(request)
         except NoRecording:

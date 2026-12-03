@@ -18,6 +18,7 @@ class EngineRun(Model):
     candidates: list[Candidate] = []
     notes: list[str] = []  # why a value was or was not proposed; never document text beyond labels
     skipped: dict[str, str] = {}  # field -> why this engine was not asked for it
+    asked: dict[str, str] = {}  # field -> why this engine was asked (escalation reason)
 
 
 def words(text: str) -> str:

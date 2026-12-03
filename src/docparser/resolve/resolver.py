@@ -398,6 +398,13 @@ def _path(
         run = by_engine.get(engine)
         if run is None:
             return PathStep(step=step, status="skipped", detail="AI off")
+        found = _ai_step(step, engine, run)
+        why = run.asked.get(spec.name)
+        if why and found.status != "skipped":
+            found = found.model_copy(update={"detail": f"{found.detail} (asked: {why})"})
+        return found
+
+    def _ai_step(step: Step, engine: Engine, run: EngineRun) -> PathStep:
         mine = [c for c in candidates if c.engine is engine]
         accepted = [c for c in mine if not c.rejected_reason]
         if accepted:

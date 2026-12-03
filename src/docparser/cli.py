@@ -68,7 +68,7 @@ def evaluate(
     from docparser.evaluation.compare import score_run
     from docparser.evaluation.oracle import oracle
     from docparser.evaluation.report import write_report
-    from docparser.evaluation.trust import trust_sections
+    from docparser.evaluation.trust import ai_sections, trust_sections
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
@@ -116,6 +116,8 @@ def evaluate(
     if system == "oracle":
         header["error_rate"] = str(error_rate)
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
+    if ai is not None:
+        sections |= ai_sections(rows)
     typer.echo(write_report(rows, out, header, sections).as_posix())
 
 

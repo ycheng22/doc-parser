@@ -125,3 +125,70 @@ def ocr_timing(rows: list[Row]) -> list[str]:
         f"- seconds per OCR page, whole document run included: median {per_page[len(per_page) // 2]:.2f}, "
         f"95th percentile {p95:.2f}, highest {per_page[-1]:.2f}",
     ]
+
+
+AI_ENGINES = ("column_map", "text_ai", "vision_ai")
+
+
+def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
+    """What the AI engines did: calls and cost by engine, which engine chose the values shown, why fields were sent
+    to AI, and which answers code rejected."""
+    documents = len(rows) or 1
+    calls: dict[str, int] = defaultdict(int)
+    used: dict[str, int] = defaultdict(int)
+    cost: dict[str, object] = defaultdict(int)
+    chosen: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    asked: dict[str, int] = defaultdict(int)
+    rejected: dict[str, int] = defaultdict(int)
+    for _, run, scores in rows:
+        for task, n in run.ai_calls.items():
+            calls[task] += n
+            used[task] += 1
+        for task, usd in run.ai_cost_usd.items():
+            cost[task] += usd
+        right = {s.field: s.outcome is Outcome.correct for s in scores}
+        for name, field in run.fields.items():
+            for c in field.candidates:
+                if c.rejected_reason and c.engine.value in AI_ENGINES:
+                    rejected[f"{c.engine.value}: {c.rejected_reason}"] += 1
+            for step in field.path:
+                if step.step.value in ("ai_text", "ai_vision") and step.detail and "(asked: " in step.detail:
+                    asked[f"{step.step.value}: {step.detail.rsplit('(asked: ', 1)[1].rstrip(')')}"] += 1
+            if field.value in (None, [], "UNKNOWN"):
+                continue
+            backing = next(
+                (c for c in field.candidates if not c.rejected_reason and c.value == field.value), None
+            )
+            engine = backing.engine.value if backing else "unknown"
+            chosen[engine][0] += 1
+            chosen[engine][1] += right.get(name, False)
+    given = sum(n for n, _ in chosen.values()) or 1
+    return {
+        "AI calls and cost": [
+            "| Engine | Documents with a call | Calls | Calls per document | Cost | Cost per document |",
+            "|---|---|---|---|---|---|",
+            *(
+                f"| {task} | {used[task]} | {calls[task]} | {calls[task] / documents:.2f} | ${cost[task]:.4f} "
+                f"| ${cost[task] / documents:.5f} |"
+                for task in sorted(calls)
+            ),
+        ],
+        "Values shown, by the engine that chose them": [
+            "| Engine | Values | Share | Right |",
+            "|---|---|---|---|",
+            *(
+                f"| {engine} | {n} | {n / given:.1%} | {_share(good, n)} |"
+                for engine, (n, good) in sorted(chosen.items(), key=lambda item: -item[1][0])
+            ),
+        ],
+        "Why fields were sent to AI": [
+            "| Step: reason | Fields |",
+            "|---|---|",
+            *(f"| {reason} | {n} |" for reason, n in sorted(asked.items(), key=lambda item: -item[1])),
+        ],
+        "AI answers rejected by code": [
+            "| Engine: reason | Answers |",
+            "|---|---|",
+            *(f"| {reason} | {n} |" for reason, n in sorted(rejected.items(), key=lambda item: -item[1])),
+        ],
+    }

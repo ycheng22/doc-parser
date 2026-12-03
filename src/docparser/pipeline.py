@@ -55,19 +55,25 @@ def _with_ai(
     runs.append(run_column_map(document, schema, ai, period_from(runs[-1].candidates)))
     fields = resolve(document, schema, runs)
     asked = escalate(document, schema, fields)
-    runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision))
+    runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision, asked.text))
     fields = resolve(document, schema, runs)
     if vision:
         asked = escalate(document, schema, fields)
         runs.append(
-            _explained(run_vision(document, schema, asked.vision, fields, path, ai), asked, asked.text)
+            _explained(
+                run_vision(document, schema, asked.vision, fields, path, ai), asked, asked.text, asked.vision
+            )
         )
         fields = resolve(document, schema, runs)
     return fields
 
 
-def _explained(run: EngineRun, asked: Escalation, elsewhere: dict[str, str]) -> EngineRun:
-    """A field the engine was not asked about says why: settled, or left to the other AI engine."""
+def _explained(
+    run: EngineRun, asked: Escalation, elsewhere: dict[str, str], mine: dict[str, str]
+) -> EngineRun:
+    """A field the engine was not asked about says why: settled, or left to the other AI engine; one it was asked
+    about keeps why it was asked."""
+    run.asked = dict(mine)
     for name, why in run.skipped.items():
         if why == NOT_ASKED:
             run.skipped[name] = asked.skipped.get(name) or (
@@ -99,7 +105,7 @@ def parse_document(
     if engines != "native":
         runs.append(run_rules(document, schema))
     fields = resolve(document, schema, runs)
-    warnings, cost = list(document.warnings), Decimal(0)
+    warnings, cost, calls, costs = list(document.warnings), Decimal(0), {}, {}
     if engines in ("text", "vision"):
         if ai is not None:
             ai.start_document()
@@ -107,6 +113,8 @@ def parse_document(
         if ai is None or ai.notes:
             warnings.append(AI_UNAVAILABLE)
         cost = ai.spent_usd if ai is not None else Decimal(0)
+        calls = dict(ai.by_task) if ai is not None else {}
+        costs = dict(ai.cost_by_task) if ai is not None else {}
     return RunResult(
         run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",
         document_id=document.document_id,
@@ -115,6 +123,8 @@ def parse_document(
         system=system,
         fields=fields,
         cost_usd=cost,
+        ai_calls=calls,
+        ai_cost_usd=costs,
         ms=round((time.perf_counter() - started) * 1000),
         warnings=warnings,
     )
