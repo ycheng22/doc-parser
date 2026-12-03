@@ -213,6 +213,9 @@ def _switch(schema: DocSchema, text: str) -> FieldSpec | None | bool:
     return False
 
 
+Mapping = tuple[FieldSpec, dict[int, tuple[str, str]]]  # table field, header index -> (column, value|out|in)
+
+
 def read_tables(
     document: CanonicalDocument,
     schema: DocSchema,
@@ -220,7 +223,12 @@ def read_tables(
     period: Period,
     scalar_labels: list[str],
     notes: list[str],
+    *,
+    mappings: dict[str, Mapping] | None = None,
+    engine: Engine = Engine.rules,
 ) -> list[Candidate]:
+    """mappings: table id -> a column map's answer, used instead of matching header labels for that table."""
+    mappings = mappings or {}
     blocks = {b.id: b for b in document.blocks}
     collected: dict[str, list[dict[str, str | None]]] = {}
     evidence: dict[str, list[Block]] = {}
@@ -228,18 +236,21 @@ def read_tables(
     for table in document.tables:
         header = [blocks[h] for h in table.header]
         heading = heading_above(layout, header)
-        field = _table_field(schema, heading, header)
+        mapped = mappings.get(table.id)
+        field = mapped[0] if mapped else _table_field(schema, heading, header)
         if field is None:
-            notes.append(f"rules: table {table.id} not used (heading excluded or unknown)")
+            notes.append(f"{engine.value}: table {table.id} not used (heading excluded or unknown)")
             continue
         sign = _direction(heading)
         last_cells: list[Block] = []
         for n, row in enumerate(table.rows, 1):
             if field is None:
                 break
-            roles = _roles(field, header)
+            roles = mapped[1] if mapped and field is mapped[0] else _roles(field, header)
             if {c.name for c in field.columns} - {name for name, _ in roles.values()}:
-                notes.append(f"rules: table {table.id} header does not name every {field.name} column")
+                notes.append(
+                    f"{engine.value}: table {table.id} header does not name every {field.name} column"
+                )
                 break
             rows = collected.setdefault(field.name, [])
             used = evidence.setdefault(field.name, list(header))
@@ -290,7 +301,7 @@ def read_tables(
                 continue
             if any(v in (None, "?") for v in values.values()):
                 broken.add(field.name)
-                notes.append(f"rules: {field.name} row {n} of {table.id} incomplete")
+                notes.append(f"{engine.value}: {field.name} row {n} of {table.id} incomplete")
                 continue
             money = next((c for c in field.columns if c.type is FieldType.money), None)
             if money and sign and all(role == "value" for _, role in roles.values()):
@@ -303,6 +314,6 @@ def read_tables(
     for name, rows in collected.items():
         if name in broken or not rows:
             continue
-        found.append(candidate(Engine.rules, schema.field(name), rows, evidence[name], raw=None))
-        notes.append(f"rules: {name} proposed as table_total-bounded rows ({len(rows)})")
+        found.append(candidate(engine, schema.field(name), rows, evidence[name], raw=None))
+        notes.append(f"{engine.value}: {name} proposed as table_total-bounded rows ({len(rows)})")
     return found

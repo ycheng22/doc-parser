@@ -9,7 +9,7 @@ from typing import Literal
 from docparser.ai.runtime import AIRuntime
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.result import FieldResult, RunResult
-from docparser.engines.base import NOT_ASKED, EngineRun
+from docparser.engines.base import NOT_ASKED, EngineRun, period_from
 from docparser.engines.column_map import run_column_map
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
@@ -52,7 +52,7 @@ def _with_ai(
     ai: AIRuntime | None,
     vision: bool,
 ) -> dict[str, FieldResult]:
-    runs.append(run_column_map(document, schema, ai))
+    runs.append(run_column_map(document, schema, ai, period_from(runs[-1].candidates)))
     fields = resolve(document, schema, runs)
     asked = escalate(document, schema, fields)
     runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision))
