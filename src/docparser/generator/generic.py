@@ -1,7 +1,8 @@
 """Any breadth type as Word or Markdown, driven by its schema.
 
 In schema order: the title, the scalar fields as label-value pairs (a two-column table in layouts B and D, otherwise
-"Label: value" lines), each table field under its label, then the printed notes: yes/no answers, then injections
+"Label: value" lines), each table field under its label, then every note in doc.notes: yes/no answers in schema
+order, then other notes (clauses, distractors) in the order they were added, then injections
 (a hidden injection is a hidden Word run or a Markdown comment). Labels and value styles come from the same Printer
 as the PDFs. Locations follow the parsers' conventions, as in documents.py.
 """
@@ -19,7 +20,8 @@ PAIRS_TABLE = {"B", "D"}  # layouts that print label and value in a two-column t
 
 
 def _parts(doc: DocData, layout: str, rng: Random):
-    """(printer, scalar (label, value, field) triples, tables as (field, header, rows), notes as (key, text))."""
+    """(printer, scalar (label, value, field) triples, tables as (field, header, rows), notes as (key, text, answers
+    a field))."""
     p = Printer(doc, layout, rng)
     pairs, tables = [], []
     for spec in p.schema.fields:
@@ -38,7 +40,10 @@ def _parts(doc: DocData, layout: str, rng: Random):
             tables.append((spec.name, header, rows))
         elif spec.type is not FieldType.yes_no and p.has(spec.name):
             pairs.append((p.labels[spec.name], p.show(spec.type, doc.fields[spec.name]), spec.name))
-    notes = [(k, doc.notes[k]) for k in note_keys(doc.document_type) if k in doc.notes]
+    keys = note_keys(doc.document_type)
+    answers, injections = keys[:-2], keys[-2:]
+    others = [k for k in doc.notes if k not in keys]
+    notes = [(k, doc.notes[k], k in answers) for k in [*answers, *others, *injections] if k in doc.notes]
     return p, pairs, tables, notes
 
 
@@ -56,8 +61,8 @@ def to_docx_generic(doc: DocData, layout: str, rng: Random) -> tuple[bytes, Plac
         w.table([[(h, None) for h in header], *[[(text, key) for text, key in row] for row in rows]])
     if notes:
         w.para([("Notes", False)], heading=1)
-    for key, text in notes:
-        w.para([(text, key == "injection_hidden")], None if key.startswith("injection") else key)
+    for key, text, answers in notes:
+        w.para([(text, key == "injection_hidden")], key if answers else None)
     return _docx_bytes(w.document), w.places
 
 
@@ -97,9 +102,9 @@ def to_markdown_generic(doc: DocData, layout: str, rng: Random) -> tuple[bytes, 
     for name, header, rows in tables:
         block(p.labels[name], prefix="## ")
         table(header, rows)
-    for key, text in notes:
+    for key, text, answers in notes:
         if key == "injection_hidden":
             out += [f"<!-- {text} -->", ""]
         else:
-            block(text, None if key.startswith("injection") else key)
+            block(text, key if answers else None)
     return "\n".join(out).encode("utf-8"), places

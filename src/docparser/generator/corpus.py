@@ -88,8 +88,8 @@ def _allowed_problems(document_type: str, file_format: str, layout: str) -> list
     kinds = list(KINDS[document_type])
     if file_format in {"csv", "json", "xml"} and "injection_hidden" in kinds:
         kinds.remove("injection_hidden")
-        if file_format == "csv" and layout in TRANSACTIONS_ONLY_CSV:
-            kinds = ["duplicate_row"]
+    if file_format == "csv" and layout in TRANSACTIONS_ONLY_CSV:  # only rows are printed
+        kinds = [k for k in kinds if k == "duplicate_row"]
     return kinds
 
 
