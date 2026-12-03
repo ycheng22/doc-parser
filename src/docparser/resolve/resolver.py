@@ -10,12 +10,13 @@ from decimal import Decimal, InvalidOperation
 from docparser.checks.library import absent_parts, run_checks
 from docparser.contracts.candidate import Candidate, Engine
 from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin
-from docparser.contracts.result import CheckResult, FieldResult, PathStep, Step
+from docparser.contracts.result import CheckResult, Color, FieldResult, PathStep, Reason, Step
 from docparser.contracts.values import FieldType, Value, normalize
 from docparser.engines.base import EngineRun
 from docparser.evaluation.compare import _canonical
 from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.colors import color_for
+from docparser.resolve.escalate import agree
 
 MAX_COMBINATIONS = 256
 EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
@@ -86,12 +87,17 @@ def _holds(field_type: FieldType, value: str | None, texts: list[str]) -> bool:
 
 
 def evidence_holds(candidate: Candidate, document: CanonicalDocument, spec: FieldSpec | None = None) -> bool:
-    """The evidence names visible blocks of this document, and their text contains the value."""
+    """The evidence names visible blocks of this document, and their text contains the value. A yes/no answer is a
+    reading of meaning, so its blocks need only exist and be visible; UNKNOWN may cite nothing."""
     blocks = {b.id: b for b in document.blocks}
     cited: list[Block] = [blocks[i] for e in candidate.evidence for i in e.block_ids if i in blocks]
     named = [i for e in candidate.evidence for i in e.block_ids]
+    if spec is not None and spec.type is FieldType.yes_no and candidate.value == "UNKNOWN" and not named:
+        return True
     if not named or len(cited) != len(named) or any(b.hidden for b in cited):
         return False
+    if spec is not None and spec.type is FieldType.yes_no:
+        return candidate.value in {"YES", "NO", "UNKNOWN"}
     texts = [b.text for b in cited] + [b.value for b in cited if b.value]
     if spec is None or spec.type is not FieldType.table:
         field_type = spec.type if spec else FieldType.text
@@ -135,7 +141,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
     for run in runs:
         for found in run.candidates:
             spec = schema.field(found.field)
-            if not evidence_holds(found, document, spec):
+            if not found.rejected_reason and not evidence_holds(found, document, spec):
                 found = found.model_copy(update={"rejected_reason": "evidence does not contain the value"})
             candidates[found.field].append(found)
 
@@ -191,6 +197,11 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             return False
         return not (sum(parts(n) for n in check.fields) <= 2 and set(check.fields) & on_ocr)
 
+    # vision agreeing with OCR, or text AI with code on native text: two readings of the same print
+    agreement = {
+        spec.name: agree(spec, chosen.get(spec.name), candidates[spec.name], document)
+        for spec in schema.fields
+    }
     zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
     checks = run_checks(schema, values, zero)
     results = {}
@@ -210,17 +221,35 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             spec.type is FieldType.table and spec.name in on_ocr
         )  # a sum confirms amounts, not descriptions
         read = bool(options[spec.name])
+        picked = chosen.get(spec.name)
+        accepted = [c for c in candidates[spec.name] if not c.rejected_reason]
+        # green from agreement: two independent readings of the value, none against it, no failing check, nothing
+        # on a page OCR read poorly; a table read by OCR waits for the vision table rule
+        agreed = (
+            read
+            and len(options[spec.name]) == 1
+            and agreement[spec.name]
+            and not any(not c.passed for c in mine)
+            and spec.name not in on_low
+            and not (spec.type is FieldType.table and spec.name in on_ocr)
+        )
+        capped = bool(accepted) and (
+            (spec.type is FieldType.yes_no and all(c.engine is Engine.text_ai for c in accepted))
+            or all(c.engine is Engine.vision_ai for c in accepted)
+            or picked == "UNKNOWN"
+        )
         color, reason = color_for(
             read=read,
             conflict=spec.name in conflict,
             settled=spec.name in settled,
             checks=mine,
-            confirming=confirming,
+            confirming=confirming or agreed,
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
-            inputs_on_ocr=bool(inputs & on_ocr),
+            inputs_on_ocr=any(f in on_ocr and not agreement[f] for f in inputs),
         )
-        picked = chosen.get(spec.name)
+        if capped and color is Color.green:
+            color, reason = Color.yellow, Reason.likely
         backing = next(
             (
                 c
@@ -238,7 +267,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             color=color,
             reason=reason,
             candidates=candidates[spec.name],
-            path=_path(spec, runs, candidates[spec.name], mine, ocr_pages, document),
+            path=_path(spec, runs, candidates[spec.name], mine, ocr_pages, document, agreement),
             checks=mine,
             evidence=backing.evidence if backing else [],
         )
@@ -286,6 +315,7 @@ def _path(
     checks: list[CheckResult],
     ocr_pages: list[int],
     document: CanonicalDocument,
+    agreement: dict[str, bool],
 ) -> list[PathStep]:
     by_engine = {run.engine: run for run in runs}
 
@@ -340,7 +370,16 @@ def _path(
     if checks:
         failed = [c.check for c in checks if not c.passed]
         status = "failed" if failed else "used"
-        detail = "; ".join(f"{c.check} {'passed' if c.passed else 'failed'}: {c.detail}" for c in checks)
+
+        def readings(check: CheckResult) -> str:
+            if check.passed:
+                return ""
+            two = all(agreement.get(f, False) for f in check.fields)
+            return " (inputs confirmed by two readings)" if two else " (one reading)"
+
+        detail = "; ".join(
+            f"{c.check} {'passed' if c.passed else 'failed'}: {c.detail}{readings(c)}" for c in checks
+        )
     else:
         status, detail = "skipped", "no check covers this field, or an input was not read"
     return [

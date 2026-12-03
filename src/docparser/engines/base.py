@@ -10,6 +10,7 @@ from docparser.contracts.values import FieldType, Value, normalize
 from docparser.registry.model import ColumnSpec, DocSchema, FieldSpec
 
 Period = tuple[date, date] | None
+NOT_ASKED = "not asked"
 
 
 class EngineRun(Model):

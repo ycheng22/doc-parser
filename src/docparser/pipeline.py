@@ -9,7 +9,7 @@ from typing import Literal
 from docparser.ai.runtime import AIRuntime
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.result import FieldResult, RunResult
-from docparser.engines.base import EngineRun
+from docparser.engines.base import NOT_ASKED, EngineRun
 from docparser.engines.column_map import run_column_map
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
@@ -18,6 +18,7 @@ from docparser.engines.vision_ai import run_vision
 from docparser.intake.inspect import Reason, Rejected, inspect
 from docparser.parsers.base import parse
 from docparser.registry.model import DocSchema
+from docparser.resolve.escalate import Escalation, escalate
 from docparser.resolve.resolver import resolve
 
 Engines = Literal["native", "rules", "text", "vision"]
@@ -51,18 +52,28 @@ def _with_ai(
     ai: AIRuntime | None,
     vision: bool,
 ) -> dict[str, FieldResult]:
-    from docparser.resolve.escalate import escalate
-
     runs.append(run_column_map(document, schema, ai))
     fields = resolve(document, schema, runs)
     asked = escalate(document, schema, fields)
-    runs.append(run_text_ai(document, schema, asked.text, ai))
+    runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision))
     fields = resolve(document, schema, runs)
     if vision:
         asked = escalate(document, schema, fields)
-        runs.append(run_vision(document, schema, asked.vision, fields, path, ai))
+        runs.append(
+            _explained(run_vision(document, schema, asked.vision, fields, path, ai), asked, asked.text)
+        )
         fields = resolve(document, schema, runs)
     return fields
+
+
+def _explained(run: EngineRun, asked: Escalation, elsewhere: dict[str, str]) -> EngineRun:
+    """A field the engine was not asked about says why: settled, or left to the other AI engine."""
+    for name, why in run.skipped.items():
+        if why == NOT_ASKED:
+            run.skipped[name] = asked.skipped.get(name) or (
+                f"left to the other AI engine: {elsewhere[name]}" if name in elsewhere else why
+            )
+    return run
 
 
 def parse_document(
