@@ -27,7 +27,7 @@ fields:
   - name: wages
     type: money
     question: What are the wages, tips and other compensation (box 1)?
-    labels: [Wages, tips, other compensation, Wages tips and other pay]
+    labels: ["Wages, tips, other compensation", Wages tips and other pay]
     required: true
   - name: federal_withheld
     type: money
