@@ -29,6 +29,7 @@ class Step(StrEnum):
     native = "native"
     ocr = "ocr"
     rules = "rules"
+    column_map = "column_map"
     ai_text = "ai_text"
     ai_vision = "ai_vision"
     checks = "checks"
@@ -80,3 +81,5 @@ class RunResult(Model):
     ms: int = 0
     error: str | None = None
     warnings: list[str] = []  # from parsing, such as hidden_content or needs_ocr:2
+    ai_calls: dict[str, int] = {}  # AI engine task -> requests made for this document, replayed or paid
+    ai_cost_usd: dict[str, Decimal] = {}  # AI engine task -> what its answers cost at list prices

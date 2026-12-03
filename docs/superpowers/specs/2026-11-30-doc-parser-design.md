@@ -142,7 +142,7 @@ Otherwise escalate. If nothing is left or the budget is used, keep what was foun
 **Retrieval for text AI (§8).** Lexical search over blocks using schema labels, the question and headings; send the top few with neighbors. No vector database. Saying a value is absent requires that every block was searched, in chunks if needed.
 
 ### 6.6 AI layer
-- **Provider interface** with one structured-output call. Providers: OpenAI, local Claude agent, and replay. Replay returns recorded responses keyed by model, prompt version and content, so a clone can run the samples without a key.
+- **Provider interface** with one structured-output call. Providers: OpenAI, local Claude agent, and replay. Replay returns recorded responses keyed by model, prompt version and content, so a clone can run the samples without a key. *Built in phase 3: OpenAI and replay. The local Claude agent provider was deferred with the owner's approval: tuning on OpenAI cost about a cent, so it was not needed to save money; the interface still allows it.*
 - **Model choice by measurement.** Use the cheapest OpenAI model that meets the targets on the development set; record model and prompt version with every run.
 - **Evidence or rejection.** Text AI must return block IDs it was given and an exact quote. Code checks that the quote is in that block and that numbers and dates appear in it. Otherwise the candidate is dropped.
 - **Yes/no is YES, NO or UNKNOWN.** The quote check proves the text exists, not that it was interpreted correctly, so an AI-only answer is at most yellow, with its measured rate. UNKNOWN is grey when nothing relevant was found, and yellow with the quote when the text is unclear.
@@ -191,7 +191,7 @@ API: upload, run status and events, results, add a question, list and approve sc
 ### 6.12 Spending guard
 - Code keeps a ledger of every OpenAI call and refuses new ones at $4.50, leaving room for estimate error. Each command prints its estimated cost first and asks before spending over $0.25.
 - On the account side: a separate project key, prepaid credit, auto-recharge off. The owner sets this.
-- Development uses replay and the local Claude agent. OpenAI is used for a 30-page tuning subset and the final measured runs.
+- Development uses replay and the local Claude agent. OpenAI is used for a 30-page tuning subset and the final measured runs. *(Phase 3: replay and OpenAI only; the Claude agent provider is deferred, see 6.6.)*
 - Every response is recorded, so nothing is paid for twice.
 
 Measured in phase 0 with `gpt-6-luna` ($0.10 in, $0.50 out per million tokens; `gpt-5-mini` is deprecated): a whole-document baseline call averages 2,755 input and 394 output tokens, $0.0005. Other rows scale from that and are still guesses:
@@ -203,6 +203,8 @@ Measured in phase 0 with `gpt-6-luna` ($0.10 in, $0.50 out per million tokens; `
 | Vision crops | 600 | $0.15 |
 | Classification, column maps, schema drafts | 150 | $0.05 |
 | Reserve | – | $3.85 |
+
+Measured in phase 3 with `gpt-6-luna` on 960 development and 960 calibration documents: text AI about 560 input and 75 output tokens per call, $0.00009–0.00017 per document; column map $0.00001–0.00006 per document (0.1–0.9 calls, headers replay across documents); vision $0.00002 per document (0.2–0.4 crops, scans and photos only). A whole development or calibration set of 480 documents costs $0.05–0.12. Phase 3 spent $0.34 in all.
 
 If the money runs short, the AI-read patterns get fewer examples and therefore show lower percentages. Nothing else changes, because non-AI patterns cost nothing to measure.
 

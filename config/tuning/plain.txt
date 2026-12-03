@@ -1,0 +1,15 @@
+bank_statement/csv/A/007.csv
+bank_statement/json/B/019.json
+bank_statement/pdf/A/009.pdf
+bank_statement/xlsx/B/005.xlsx
+bank_statement/xml/A/004.xml
+pay_stub/docx/A/016.docx
+pay_stub/html/B/007.html
+pay_stub/pdf/A/013.pdf
+pay_stub/scan/B/008.pdf
+pay_stub/scan/A/005.pdf
+receipt/html/A/009.html
+receipt/md/B/015.md
+receipt/photo/A/013.jpg
+receipt/photo/B/005.jpg
+receipt/photo/A/019.jpg

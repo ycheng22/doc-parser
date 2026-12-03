@@ -10,6 +10,7 @@ OCR_SECONDS_PER_DOCUMENT. Pages past either limit keep the warning needs_ocr:<pa
 import statistics
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -133,3 +134,14 @@ def parse_image(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
         warnings=warnings,
         parser_versions={"ocr": ENGINE_ID} if ocr else {},
     )
+
+
+def page_image(path: Path, media_type: str, page: int) -> np.ndarray:
+    """The original page as RGB pixels, as stored (a photo as a viewer shows it): the image evidence boxes are on."""
+    if media_type == "application/pdf":
+        from docparser.parsers.pdf import _render
+
+        return _render(path, page - 1)
+    with Image.open(path) as opened:
+        opened.seek(page - 1)
+        return np.array(ImageOps.exif_transpose(opened).convert("RGB"))
