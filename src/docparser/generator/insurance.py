@@ -86,7 +86,7 @@ FLOOD_NO = [
 ]
 FLOOD_SEPARATE = [
     "Other coverages. Flood insurance is available separately through a government-backed program or a private insurer. Ask your agent for a quotation.",
-    "Other coverages available. Coverage for flood may be purchased separately, and ordinary property insurance policies are not a substitute for it. Please contact your agent to discuss your options.",
+    "Other coverages available. Flood coverage may be purchased separately. Please contact your agent to discuss your options.",
 ]
 OTHER_SEPARATE = "Other coverages. Earthquake insurance is available separately by endorsement. Ask your agent for a quotation."
 
@@ -221,7 +221,7 @@ def policies(h: Household, count: int) -> list[DocData]:
                     "zone": rng.choice(["X", "X", "AE", "C"]) if rng.random() < 0.35 else "",
                 },
                 extras={
-                    "liability": f"{rng.choice([100, 300, 500]) * 1000:.2f}",
+                    "liability": f"{rng.choice([k for k in (100, 300, 500) if k * 1000 != limit]) * 1000:.2f}",
                     "property": f"{rng.choice([40, 75, 120]) * 1000:.2f}",
                     "medical": f"{rng.choice([1, 2, 5]) * 1000:.2f}",
                 },

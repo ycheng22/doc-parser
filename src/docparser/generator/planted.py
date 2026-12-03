@@ -73,7 +73,11 @@ def plant(doc: DocData, rng: Random, kinds: list[str] | None = None) -> DocData:
     elif kind == "bad_math":
         fields[main] = f"{Decimal(fields[main]) + rng.choice([-1, 1]) * money(rng, 1, 60):.2f}"
     elif kind == "missing_field":
-        fields[rng.choice(OPTIONAL[doc.document_type])] = None
+        dropped = rng.choice(OPTIONAL[doc.document_type])
+        fields[dropped] = None
+        if doc.document_type == "bill" and dropped == "tax":  # a bill without tax: the total is the lines
+            lines = sum((Decimal(row["amount"]) for row in fields["lines"]), Decimal(0))
+            fields["amount_due"] = f"{lines:.2f}"
     elif kind == "duplicate_row":
         _duplicate(changed, rng)
     else:

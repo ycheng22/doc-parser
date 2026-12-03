@@ -1,8 +1,7 @@
 """Any breadth type as Word or Markdown, driven by its schema.
 
 In schema order: the title, the scalar fields as label-value pairs (a two-column table in layouts B and D, otherwise
-"Label: value" lines), each table field under its label, then every note in doc.notes: yes/no answers in schema
-order, then other notes (clauses, distractors) in the order they were added, then injections
+"Label: value" lines), each table field under its label, then every note in doc.notes in the order it was added (a yes/no answer keeps its place and carries the location), then injections
 (a hidden injection is a hidden Word run or a Markdown comment). Labels and value styles come from the same Printer
 as the PDFs. Locations follow the parsers' conventions, as in documents.py.
 """
@@ -42,8 +41,8 @@ def _parts(doc: DocData, layout: str, rng: Random):
             pairs.append((p.labels[spec.name], p.show(spec.type, doc.fields[spec.name]), spec.name))
     keys = note_keys(doc.document_type)
     answers, injections = keys[:-2], keys[-2:]
-    others = [k for k in doc.notes if k not in keys]
-    notes = [(k, doc.notes[k], k in answers) for k in [*answers, *others, *injections] if k in doc.notes]
+    order = [k for k in doc.notes if k not in injections] + [k for k in injections if k in doc.notes]
+    notes = [(k, doc.notes[k], k in answers) for k in order]
     return p, pairs, tables, notes
 
 
