@@ -19,7 +19,7 @@ from docparser.resolve.colors import color_for
 from docparser.resolve.escalate import agree
 
 MAX_COMBINATIONS = 256
-EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
+EQUALITIES = {"sum_equals", "difference_equals", "balance_equals", "amortization", "rate_of", "date_offset"}
 CODE = {Engine.native, Engine.rules, Engine.column_map}
 
 

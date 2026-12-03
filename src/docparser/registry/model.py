@@ -2,6 +2,8 @@
 
 import re
 from collections import Counter
+from decimal import Decimal, InvalidOperation
+from typing import Literal
 
 from pydantic import model_validator
 
@@ -16,6 +18,7 @@ CHECK_NAMES = {
     "amortization",
     "rate_of",
     "date_offset",
+    "dates_within",
     "no_duplicates",
 }
 
@@ -45,6 +48,7 @@ class FieldSpec(Model):
     required: bool = False
     must_not_miss: bool = False
     semantic: bool = False
+    custom: bool = False
     columns: list[ColumnSpec] = []
 
     @model_validator(mode="after")
@@ -67,6 +71,18 @@ class FieldSpec(Model):
 class CheckSpec(Model):
     use: str
     args: dict[str, str | list[str]]
+    constants: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _constants(self) -> "CheckSpec":
+        for name, text in self.constants.items():
+            if name in self.args:
+                raise ValueError(f"check '{self.use}': constant '{name}' collides with an argument")
+            try:
+                Decimal(text)
+            except InvalidOperation as error:
+                raise ValueError(f"check '{self.use}': constant '{name}' is not a decimal") from error
+        return self
 
 
 class DocSchema(Model):
@@ -76,6 +92,7 @@ class DocSchema(Model):
     keywords: list[str]
     fields: list[FieldSpec]
     checks: list[CheckSpec] = []
+    origin: Literal["registry", "draft", "approved"] = "registry"
 
     @property
     def key(self) -> str:

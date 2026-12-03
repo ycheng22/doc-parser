@@ -6,7 +6,8 @@ inputs are not all known is not run, except that a part named in `zero_if_absent
 
 import re
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
 from docparser.contracts.result import CheckResult
 from docparser.contracts.values import Value
@@ -77,11 +78,83 @@ def _date_order(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     return dates == sorted(dates), " <= ".join(dates)
 
 
+def _date(reference: str, values: Values) -> date:
+    value = values.get(reference)
+    if not isinstance(value, str):
+        raise _Missing(reference)
+    try:
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise _Missing(reference) from error
+
+
+def _cents(number: Decimal) -> Decimal:
+    return number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _amortization(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    principal, apr, payment = (_one(a[k], v, z) for k in ("principal", "rate", "payment"))
+    months = _one(a["months"], v, z)
+    if months <= 0 or months != months.to_integral_value():
+        raise _Missing(a["months"])
+    with localcontext() as context:
+        context.prec = 28
+        monthly = apr / 1200
+        expected = _cents(
+            principal / months if monthly == 0 else principal * monthly / (1 - (1 + monthly) ** -int(months))
+        )
+    return abs(expected - payment) <= Decimal("0.01"), f"payment should be {expected}, printed {payment}"
+
+
+def _rate_of(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    base, part = _one(a["base"], v, z), _one(a["part"], v, z)
+    rate = Decimal(a["rate"])
+    expected = _cents(base * rate / 100)
+    return part == expected, f"{rate}% of {base} is {expected}, printed {part}"
+
+
+def _date_offset(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    start, target = _date(a["from"], v), _date(a["to"], v)
+    days = _one(a["days"], v, z)
+    if days != days.to_integral_value():
+        raise _Missing(a["days"])
+    expected = start + timedelta(days=int(days))
+    return expected == target, f"{start} + {days} days = {expected}, printed {target}"
+
+
+def _dates_within(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    field, _, column = a["dates"].partition(".")
+    rows = v.get(field)
+    if not column or not isinstance(rows, list) or not rows or any(row.get(column) is None for row in rows):
+        raise _Missing(a["dates"])
+    start, end = _date(a["start"], v), _date(a["end"], v)
+    try:
+        dates = [date.fromisoformat(row[column]) for row in rows]
+    except (ValueError, TypeError) as error:
+        raise _Missing(a["dates"]) from error
+    outside = [d for d in dates if not start <= d <= end]
+    return not outside, f"{len(outside)} of {len(dates)} dates fall outside {start} to {end}"
+
+
+def _no_duplicates(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    rows = v.get(a["rows"])
+    if not isinstance(rows, list) or not rows:
+        raise _Missing(a["rows"])
+    keys = [tuple(sorted(row.items())) for row in rows]
+    repeated = len(keys) - len(set(keys))
+    return repeated == 0, f"{repeated} repeated rows of {len(keys)}"
+
+
 CHECKS: dict[str, Callable[[dict, Values, frozenset[str]], tuple[bool, str]]] = {
     "sum_equals": _sum_equals,
     "difference_equals": _difference_equals,
     "balance_equals": _balance_equals,
     "date_order": _date_order,
+    "amortization": _amortization,
+    "rate_of": _rate_of,
+    "date_offset": _date_offset,
+    "dates_within": _dates_within,
+    "no_duplicates": _no_duplicates,
 }
 
 
@@ -93,7 +166,7 @@ def run_check(
     if run is None:
         return None
     try:
-        passed, detail = run(check.args, values, zero_if_absent)
+        passed, detail = run({**check.args, **check.constants}, values, zero_if_absent)
     except _Missing:
         return None
     return CheckResult(check=check.use, passed=passed, detail=detail, fields=_names(check.args))
