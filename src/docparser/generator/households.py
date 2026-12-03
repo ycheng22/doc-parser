@@ -50,6 +50,26 @@ BANKS = [
     "Cinderlake Credit Union",
     "Vantor Community Bank",
 ]
+CARD_ISSUERS = [
+    "Brackenridge Card Services",
+    "Velmora Bank Card",
+    "Quintarro Credit Co.",
+    "Ashgrove Card Union",
+]
+CARD_MERCHANTS = [
+    ("QUILLFERN MARKET", 12, 140),
+    ("TARNWICK HARDWARE", 8, 220),
+    ("BRINDLE OAK CAFE", 4, 28),
+    ("SAFFRON KETTLE", 18, 75),
+    ("LUMENFIELD PHARMACY", 6, 60),
+    ("FUEL STOP 114", 22, 64),
+    ("STREAMLARK SUBSCRIPTION", 8, 20),
+    ("PELLARD BOOKS ONLINE", 9, 48),
+    ("ORVANE AIRLINES", 120, 480),
+    ("KESTRELL HOTEL GROUP", 90, 360),
+    ("MOSSBY PET SUPPLY", 15, 90),
+    ("TRELLWAY TRANSIT", 10, 40),
+]
 STREETS = ["Larkspur Ln", "Quarry Rd", "Juniper Ct", "Mill Pond Dr", "Alder St"]
 TOWNS = ["Eastvale", "Marrowby", "Pinecroft", "Stonebrook"]
 

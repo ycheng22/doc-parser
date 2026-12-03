@@ -8,7 +8,9 @@ let the rules see the test.
 from functools import cache
 from pathlib import Path
 
+from docparser.contracts.values import FieldType
 from docparser.registry.loader import load_registry
+from docparser.registry.model import DocSchema
 
 SCHEMAS = Path(__file__).parents[3] / "schemas"
 GROUP = {"A": "dev", "B": "dev", "C": "calibration", "D": "calibration", "E": "test"}
@@ -48,12 +50,41 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "tip": (["Service"], ["Thank-you amount"]),
         "total": (["Balance due", "Amount charged"], ["You paid", "Card charged"]),
     },
+    "credit_card_statement": {
+        "issuer": (["Card provider"], ["Your card company"]),
+        "account_last4": (["Card no."], ["Account ending"]),
+        "period_start": (["Cycle start"], ["Billing period from"]),
+        "period_end": (["Cycle end"], ["Billing period to"]),
+        "previous_balance": (["Balance at start of cycle"], ["Opening amount owed"]),
+        "new_balance": (["Total balance"], ["Amount owed now"]),
+        "minimum_payment": (["Least you can pay"], ["Required payment"]),
+        "payment_due_date": (["Payment deadline"], ["Pay no later than"]),
+        "purchase_apr": (["Interest rate on purchases"], ["Standard purchase rate"]),
+        "transactions": (["Card activity"], ["Charges and credits"]),
+    },
+    "transaction_export": {
+        "account_last4": (["Acct"], ["Account ref"]),
+        "period_start": (["Export start"], ["Range begins"]),
+        "period_end": (["Export end"], ["Range ends"]),
+        "transactions": (["Export rows"], ["Entries"]),
+    },
 }
 
 
 @cache
+def schema(document_type: str) -> DocSchema:
+    return load_registry(SCHEMAS)[f"{document_type}.v1"]
+
+
+def table_field(document_type: str) -> str:
+    """The schema's one table field, which spreadsheets and JSON/XML exports print as their rows."""
+    (name,) = [f.name for f in schema(document_type).fields if f.type is FieldType.table]
+    return name
+
+
+@cache
 def _schema_labels(document_type: str, field: str) -> tuple[str, ...]:
-    return tuple(load_registry(SCHEMAS)[f"{document_type}.v1"].field(field).labels)
+    return tuple(schema(document_type).field(field).labels)
 
 
 def labels_for(document_type: str, field: str, layout: str) -> list[str]:

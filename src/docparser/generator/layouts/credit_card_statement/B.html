@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}{% block body %}{% for rows in p.pages("transactions", 20) %}<section class="page">
+{% if loop.first %}<div class="bar"><b>{{ p.v("issuer") }}</b> &nbsp; Card ending in {{ p.v("account_last4") }}</div>
+<p>{{ p.c("holder") }}, {{ p.c("address") }}</p><p>Statement period {{ p.v("period_start") }} to {{ p.v("period_end") }}</p>
+<div class="cols"><table>{% for f in ["previous_balance", "new_balance", "minimum_payment", "payment_due_date", "purchase_apr"] %}{% if p.has(f) %}<tr><td>{{ p.labels[f] }}<td class="r">{{ p.v(f) }}</tr>{% endif %}{% endfor %}</table>
+<table><tr><td>Credit limit<td class="r">{{ p.m(p.x("credit_limit")) }}</tr><tr><td>Available credit<td class="r">{{ p.m(p.x("available_credit")) }}</tr><tr><td>Interest charged<td class="r">{{ p.m(p.x("interest")) }}</tr></table></div>{% endif %}
+<h2>{{ p.labels.transactions }}</h2><table><tr><th>Date<th>Description<th class="r">Charges<th class="r">Payments and credits</tr>
+{% for n in rows %}{% set a = p.cell("transactions", n, "amount", absolute=True) %}<tr><td>{{ p.cell("transactions", n, "date") }}<td>{{ p.cell("transactions", n, "description") }}<td class="r">{% if not p.is_out(n) %}{{ a }}{% endif %}<td class="r">{% if p.is_out(n) %}{{ a }}{% endif %}</tr>{% endfor %}</table>
+{% if loop.last %}{{ p.note("promo_rate_ending") }}{{ p.injection() }}{% endif %}</section>{% endfor %}{% endblock %}

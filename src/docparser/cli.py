@@ -34,14 +34,23 @@ def schemas_check(root: Path = Path("schemas")) -> None:
 
 @app.command()
 def generate(
-    seed: int = 20261201, per_cell: int = 20, out: Path = Path("data/generated"), difficulty: str = "plain"
+    seed: int = 20261201,
+    per_cell: int = 20,
+    out: Path = Path("data/generated"),
+    difficulty: str = "plain",
+    kind: str = typer.Option("core", "--set", help="core (pay stubs, bank statements, receipts) or breadth"),
 ) -> None:
-    """Generate documents with exact answer keys. --difficulty hard adds long, crowded, rough documents."""
+    """Generate documents with exact answer keys. --difficulty hard adds long, crowded, rough documents. --set breadth
+    makes the phase 4 types (generator/types.py) instead of the core three."""
     from docparser.generator.corpus import build_corpus
 
     if difficulty not in {"plain", "hard"}:
         raise typer.BadParameter("difficulty is plain or hard")
-    typer.echo(f"{build_corpus(seed, per_cell, out, difficulty)} documents in {out.as_posix()}")
+    if kind not in {"core", "breadth"}:
+        raise typer.BadParameter("set is core or breadth")
+    if kind == "breadth" and difficulty != "plain":
+        raise typer.BadParameter("breadth documents are plain only")
+    typer.echo(f"{build_corpus(seed, per_cell, out, difficulty, kind)} documents in {out.as_posix()}")
 
 
 @app.command()

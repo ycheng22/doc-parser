@@ -70,6 +70,8 @@ class Printer:
     def show(self, field_type: FieldType, value: str) -> str:
         if field_type is FieldType.money:
             return self.show_money(value)
+        if field_type is FieldType.percent:
+            return f"{value}%"
         return self.show_date(value) if field_type is FieldType.date else value
 
     def has(self, field: str) -> bool:

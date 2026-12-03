@@ -5,6 +5,7 @@ import io
 from collections.abc import Iterator
 from pathlib import Path
 from random import Random
+from typing import Literal
 
 import pypdfium2
 from PIL import Image
@@ -14,6 +15,7 @@ from docparser.contracts.truth import Difficulty, Format, Split, Truth, TruthFie
 from docparser.generator.bank_statement import bank_statements
 from docparser.generator.degrade import degrade, move_box
 from docparser.generator.documents import to_docx, to_html_file, to_markdown
+from docparser.generator.generic import to_docx_generic, to_markdown_generic
 from docparser.generator.handwriting import WRITTEN, pen_marks
 from docparser.generator.hard import harden_all
 from docparser.generator.households import DocData, make_household
@@ -24,6 +26,7 @@ from docparser.generator.receipt import receipts
 from docparser.generator.render import LayoutError, Renderer, clean_pdf
 from docparser.generator.sheets import to_csv, to_xlsx
 from docparser.generator.text_formats import to_json, to_xml
+from docparser.generator.types import BREADTH, BREADTH_HOUSEHOLDS
 from docparser.pdfium import LOCK
 
 FORMATS: dict[str, list[Format]] = {
@@ -71,9 +74,19 @@ def _documents(seed: int, layout: str, difficulty: Difficulty = "plain") -> Iter
         n += 1
 
 
+def _breadth_documents(seed: int, layout: str) -> Iterator[DocData]:
+    """Endless breadth documents, every type from each household, from households of this layout only."""
+    n = seed * 1000 + BREADTH_HOUSEHOLDS + LAYOUTS.index(layout) * 100_000_000
+    while True:
+        household = make_household(n)
+        for spec in BREADTH.values():
+            yield from spec.values(household, spec.per_household)
+        n += 1
+
+
 def _allowed_problems(document_type: str, file_format: str, layout: str) -> list[str]:
     kinds = list(KINDS[document_type])
-    if file_format in {"csv", "json", "xml"}:
+    if file_format in {"csv", "json", "xml"} and "injection_hidden" in kinds:
         kinds.remove("injection_hidden")
         if file_format == "csv" and layout in TRANSACTIONS_ONLY_CSV:
             kinds = ["duplicate_row"]
@@ -96,6 +109,10 @@ def _make(
 ) -> tuple[bytes, dict[str, list[Location]], int]:
     if file_format in STRUCTURED:
         writer = {"xlsx": to_xlsx, "csv": to_csv, "json": to_json, "xml": to_xml}[file_format]
+        data, places = writer(doc, layout, rng)
+        return data, places, 1
+    if file_format in {"docx", "md"} and doc.document_type in BREADTH:
+        writer = {"docx": to_docx_generic, "md": to_markdown_generic}[file_format]
         data, places = writer(doc, layout, rng)
         return data, places, 1
     if file_format in {"docx", "html", "md"}:
@@ -144,14 +161,27 @@ def _truth_fields(
     return found
 
 
-def build_corpus(seed: int, per_cell: int, out: Path, difficulty: Difficulty = "plain") -> int:
+def build_corpus(
+    seed: int,
+    per_cell: int,
+    out: Path,
+    difficulty: Difficulty = "plain",
+    kind: Literal["core", "breadth"] = "core",
+) -> int:
+    """core: pay stubs, bank statements and receipts. breadth: the types in generator/types.py (plain only)."""
+    if kind == "breadth" and difficulty != "plain":
+        raise ValueError("breadth documents come in plain difficulty only")
+    formats = FORMATS if kind == "core" else {name: spec.formats for name, spec in BREADTH.items()}
     truths: list[Truth] = []
     with Renderer() as renderer:
         for layout in LAYOUTS:
-            waiting = {(t, f): per_cell for t, formats in FORMATS.items() for f in formats}
-            for doc in _documents(seed, layout, difficulty):
+            waiting = {(t, f): per_cell for t, kinds in formats.items() for f in kinds}
+            documents = (
+                _documents(seed, layout, difficulty) if kind == "core" else _breadth_documents(seed, layout)
+            )
+            for doc in documents:
                 file_format = next(
-                    (f for f in FORMATS[doc.document_type] if waiting[doc.document_type, f]), None
+                    (f for f in formats[doc.document_type] if waiting[doc.document_type, f]), None
                 )
                 if file_format is None:
                     if not any(waiting.values()):
