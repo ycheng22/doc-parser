@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }
+.line { display: flex; justify-content: space-between; border: 1px solid #555; padding: 8px 12px; margin-bottom: -1px; } .line b { margin-right: 8px; }{% endblock %}
+{% macro l(num, field) %}<div class="line"><span><b>{{ num }}</b>{{ p.labels[field] }}</span><span>{{ p.v(field) }}</span></div>{% endmacro %}
+{% block body %}<section class="page"><h1>Wage and Tax Statement</h1><div class="muted" style="margin-bottom:12px">{{ p.labels.tax_year }} {{ p.v("tax_year") }} &middot; Form W-2 &middot; Copy C, for employee records</div>
+{{ l(1, "wages") }}{{ l(2, "federal_withheld") }}{{ l(3, "ss_wages") }}{{ l(4, "ss_tax") }}{{ l(5, "medicare_wages") }}{{ l(6, "medicare_tax") }}
+<div class="line"><span><b>12a</b>Code D deferrals</span><span>{{ p.m(p.x("deferral")) }}</span></div><div class="line"><span><b>16</b>State wages</span><span>{{ p.m(p.x("state_wages")) }}</span></div><div class="line"><span><b>17</b>State income tax</span><span>{{ p.m(p.x("state_tax")) }}</span></div>
+<div style="margin-top:20px" class="cols"><div class="box"><b>c</b> {{ p.labels.employer }}<br>{{ p.v("employer") }}<br><span class="muted">{{ p.c("employer_address") }}</span></div><div class="box"><b>e</b> {{ p.labels.employee }}<br>{{ p.v("employee") }}<br><span class="muted">{{ p.c("employee_address") }}</span></div></div>
+<div class="box" style="margin-top:12px"><b>b</b> {{ p.labels.employer_ein }} {{ p.v("employer_ein") }} &nbsp; <b>a</b> SSN {{ p.c("ssn") }} &nbsp; <b>d</b> Control {{ p.c("control") }}</div>
+{{ p.injection() }}</section>{% endblock %}

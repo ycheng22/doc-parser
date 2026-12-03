@@ -13,6 +13,8 @@ from docparser.contracts.base import Model
 from docparser.contracts.truth import Format
 from docparser.generator.credit_card import credit_card_statements
 from docparser.generator.households import DocData, Household
+from docparser.generator.notice import notices
+from docparser.generator.tax_form import tax_forms
 from docparser.generator.transaction_export import transaction_exports
 
 
@@ -30,4 +32,6 @@ BREADTH: dict[str, TypeSpec] = {
     "transaction_export": TypeSpec(
         values=transaction_exports, formats=["csv", "xlsx", "json", "xml"], per_household=2
     ),
+    "tax_form": TypeSpec(values=tax_forms, formats=["pdf", "scan", "photo"], per_household=3),
+    "notice": TypeSpec(values=notices, formats=["pdf", "scan", "photo"], per_household=3),
 }

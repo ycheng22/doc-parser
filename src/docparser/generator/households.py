@@ -70,6 +70,18 @@ CARD_MERCHANTS = [
     ("MOSSBY PET SUPPLY", 15, 90),
     ("TRELLWAY TRANSIT", 10, 40),
 ]
+NOTICE_TAX_OFFICES = [
+    "Department of Revenue of Quintarro County",
+    "Marrowby Revenue Collection Office",
+    "Pinecroft Municipal Tax Bureau",
+    "Eastvale Regional Revenue Agency",
+]
+NOTICE_COURTS = [
+    "Marrowby Municipal Court, Traffic Division",
+    "Stonebrook Traffic Violations Bureau",
+    "Pinecroft Township Traffic Court",
+    "Eastvale Parking and Traffic Office",
+]
 STREETS = ["Larkspur Ln", "Quarry Rd", "Juniper Ct", "Mill Pond Dr", "Alder St"]
 TOWNS = ["Eastvale", "Marrowby", "Pinecroft", "Stonebrook"]
 

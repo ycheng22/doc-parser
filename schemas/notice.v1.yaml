@@ -1,0 +1,41 @@
+id: notice
+version: 1
+title: Notice
+keywords: [notice, balance due, citation, respond by, amount due, reference number, traffic ticket, tax notice]
+fields:
+  - name: issuer
+    type: text
+    question: Which office or court sent this notice?
+    labels: [Issued by, Issuing office, Sender]
+    required: true
+  - name: notice_date
+    type: date
+    question: What is the date of this notice?
+    labels: [Notice date, Date of notice, Date issued]
+    required: true
+  - name: reference_number
+    type: text
+    question: What is the notice, case or citation number?
+    labels: [Reference number, Notice number, Citation number, Case number]
+  - name: amount_due
+    type: money
+    question: What is the total amount the recipient must pay?
+    labels: [Amount due, Total amount due, Please pay]
+    must_not_miss: true
+  - name: respond_by
+    type: date
+    question: By what date must the recipient respond or pay?
+    labels: [Respond by, Response due, Respond no later than]
+    must_not_miss: true
+  - name: response_days
+    type: number
+    question: Within how many days must the recipient respond, if the notice says "within N days"?
+    labels: [Respond within, Reply within, Please respond within]
+  - name: must_appear
+    type: yes_no
+    question: Must the recipient appear in person, at a court or hearing? NO if the notice says no appearance is needed. UNKNOWN if it does not say.
+    semantic: true
+    must_not_miss: true
+checks:
+  - use: date_offset
+    args: {from: notice_date, days: response_days, to: respond_by}

@@ -68,6 +68,26 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "period_end": (["Export end"], ["Range ends"]),
         "transactions": (["Export rows"], ["Entries"]),
     },
+    "tax_form": {
+        "tax_year": (["Year of wages"], ["For calendar year"]),
+        "employer": (["Payer name"], ["Company paying you"]),
+        "employee": (["Recipient name"], ["Worker's name"]),
+        "employer_ein": (["Payer tax ID"], ["Federal employer ID"]),
+        "wages": (["Gross pay for the year"], ["Pay subject to income tax"]),
+        "federal_withheld": (["Income tax taken out"], ["Federal tax kept back"]),
+        "ss_wages": (["Pay subject to social security"], ["Social security pay"]),
+        "ss_tax": (["Social security paid in"], ["Social security deducted"]),
+        "medicare_wages": (["Pay subject to medicare"], ["Medicare pay"]),
+        "medicare_tax": (["Medicare paid in"], ["Medicare deducted"]),
+    },
+    "notice": {
+        "issuer": (["Sent by"], ["Originating office"]),
+        "notice_date": (["Mailing date"], ["Dated"]),
+        "reference_number": (["File number"], ["Our reference"]),
+        "amount_due": (["Balance owed"], ["Pay this amount"]),
+        "respond_by": (["Deadline"], ["Reply before"]),
+        "response_days": (["Time allowed"], ["Days to reply"]),
+    },
 }
 
 

@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }
+.w2 { display: flex; border: 2px solid #222; } .w2 > .l { flex: 1; border-right: 2px solid #222; } .w2 > .r2 { flex: 1.1; display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+.bx { border: 1px solid #222; padding: 4px 8px; min-height: 58px; } .bx .bn { font-weight: 700; margin-right: 4px; } .bx .k { font-size: .78em; color: #333; } .bx .val { font-size: 1.15em; margin-top: 4px; min-height: 1.2em; } .bx .sm { font-size: .85em; }
+.title { display: flex; justify-content: space-between; align-items: baseline; border: 2px solid #222; border-bottom: 0; padding: 6px 10px; } .title b { font-size: 1.2em; }{% endblock %}
+{% macro box(num, field) %}<div class="bx"><span class="bn">{{ num }}</span><span class="k">{{ p.labels[field] }}</span><div class="val">{{ p.v(field) }}</div></div>{% endmacro %}
+{% macro dist(num, text, value) %}<div class="bx"><span class="bn">{{ num }}</span><span class="k">{{ text }}</span><div class="val">{{ value }}</div></div>{% endmacro %}
+{% block body %}<section class="page">
+<div class="title"><b>Form W-2 &nbsp;<span style="font-weight:400">{{ p.labels.tax_year }}</span> {{ p.v("tax_year") }}</b><span class="muted">Copy B, to be filed with the employee's tax return</span></div>
+<div class="w2"><div class="l">
+{{ dist("a", "Employee's social security number", p.c("ssn")) }}
+<div class="bx"><span class="bn">b</span><span class="k">{{ p.labels.employer_ein }}</span><div class="val">{{ p.v("employer_ein") }}</div></div>
+<div class="bx" style="min-height:92px"><span class="bn">c</span><span class="k">{{ p.labels.employer }}, address, and ZIP code</span><div class="val">{{ p.v("employer") }}<br><span class="sm">{{ p.c("employer_address") }}</span></div></div>
+{{ dist("d", "Control number", p.c("control")) }}
+<div class="bx" style="min-height:92px"><span class="bn">e</span><span class="k">{{ p.labels.employee }}</span><div class="val">{{ p.v("employee") }}<br><span class="sm">{{ p.c("employee_address") }}</span></div></div>
+</div><div class="r2">
+{{ box(1, "wages") }}{{ box(2, "federal_withheld") }}{{ box(3, "ss_wages") }}{{ box(4, "ss_tax") }}{{ box(5, "medicare_wages") }}{{ box(6, "medicare_tax") }}
+{{ dist(7, "Social security tips", p.m("0.00")) }}{{ dist(8, "Allocated tips", "") }}{{ dist(10, "Dependent care benefits", "") }}{{ dist("12a", "See instructions for box 12: code D", p.m(p.x("deferral"))) }}
+</div></div>
+<div class="w2" style="border-top:0"><div class="bx" style="flex:.4">{{ dist(15, "State, employer's state ID number", p.c("state") ~ "  " ~ p.c("state_id")) }}</div><div class="bx" style="flex:1">{{ dist(16, "State wages, tips, etc.", p.m(p.x("state_wages"))) }}</div><div class="bx" style="flex:1">{{ dist(17, "State income tax", p.m(p.x("state_tax"))) }}</div><div class="bx" style="flex:1">{{ dist(18, "Local wages, tips, etc.", p.m(p.x("local_wages"))) }}</div></div>
+<p class="muted" style="margin-top:14px">This information is being furnished to the tax authorities. Keep this copy with your records.</p>{{ p.injection() }}</section>{% endblock %}
