@@ -20,6 +20,7 @@ from docparser.resolve.escalate import agree
 
 MAX_COMBINATIONS = 256
 EQUALITIES = {"sum_equals", "difference_equals", "balance_equals"}
+CODE = {Engine.native, Engine.rules, Engine.column_map}
 
 
 def needs_ocr_pages(document: CanonicalDocument) -> list[int]:
@@ -218,8 +219,12 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
         mine = [c for c in checks if spec.name in c.fields]
         inputs = {f for c in mine if not c.passed for f in c.fields}
         # one reading per input, of a single value: a table reading or an assumed zero may itself be incomplete
+        # and read by code or confirmed by two readings: one AI reading cannot tell a misread from a wrong document
         unambiguous = all(
-            len(options.get(f, [])) <= 1 and schema.field(f).type is not FieldType.table and f not in zero
+            len(options.get(f, [])) <= 1
+            and schema.field(f).type is not FieldType.table
+            and f not in zero
+            and (agreement[f] or any(c.engine in CODE for c in candidates[f] if not c.rejected_reason))
             for f in inputs
         )
         # green only from an equality that pins the value, over inputs whose readings agree

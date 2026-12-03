@@ -26,7 +26,7 @@ confirmed (green), is it right?** The rules that keep a model honest:
 - A yes/no answer that only text AI gave is at most yellow: a quote proves the text exists, not that it was understood.
 - A value only vision read is never green: there is no text to check it against.
 - A check that fails over a field asks for a second reading, which separates "the document does not add up" from
-  "it was misread".
+  "it was misread" (see [Telling the two failures apart](#telling-the-two-failures-apart)).
 
 | All development documents (480 per set) | Wrong but confirmed (green) | Wrong and flagged (yellow or red) | Precision of given values |
 |---|---|---|---|
@@ -124,6 +124,24 @@ text AI. Under the rule, development replayed at $0 has 0 wrong green, with the 
 36.3% to 35.0% on hard development and from 37.6% to 37.5% on plain. Calibration, which had 0 wrong green before the
 rule, was replayed under it (0 again; green 26.4% → 26.1% plain, 26.2% → 25.2% hard). The rule was found on
 development and not tuned on calibration.
+
+## Telling the two failures apart
+
+A check that fails is shown red with one of two reasons: **readings disagree** (the system may have misread) or
+**document does not add up** (the readings are sure and the math still fails, so the document itself may be wrong).
+The second is given only when every input of the failing check was read by code on native text, or by two readings
+that agree. One AI reading cannot tell a misread from a wrong document.
+
+The final review found that the first runs gave "does not add up" on calibration pay stubs that do add up, where text
+AI alone had read an input and read it wrong (16 documents on plain calibration). With the rule above, replayed at $0:
+
+| Documents shown "does not add up" | Plain dev | Hard dev | Plain calibration | Hard calibration |
+|---|---|---|---|---|
+| ... that do add up | 0 | 0 | **0** (was 16) | 0 |
+| ... with planted bad math (13 per development set, 15 per calibration set) | 4 | 5 | 1 (was 6) | 1 (was 6) |
+
+The price is fewer documents named as not adding up; the others are red "readings disagree". No value or colour
+changed, only the reason on red values.
 
 ## Development to calibration
 
