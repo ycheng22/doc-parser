@@ -29,6 +29,7 @@ class Step(StrEnum):
     native = "native"
     ocr = "ocr"
     rules = "rules"
+    column_map = "column_map"
     ai_text = "ai_text"
     ai_vision = "ai_vision"
     checks = "checks"

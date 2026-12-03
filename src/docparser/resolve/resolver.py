@@ -310,6 +310,32 @@ def _path(
             step=step, status="failed", detail=f"no value found: {why}" if why else "no value found"
         )
 
+    def ai_step(step: Step, engine: Engine) -> PathStep:
+        """used: model, prompt and cost; skipped: why the field was not asked; failed: the call's or answer's fault."""
+        run = by_engine.get(engine)
+        if run is None:
+            return PathStep(step=step, status="skipped", detail="AI off")
+        mine = [c for c in candidates if c.engine is engine]
+        accepted = [c for c in mine if not c.rejected_reason]
+        if accepted:
+            cost = sum((c.cost_usd for c in accepted), Decimal(0))
+            first = accepted[0]
+            return PathStep(
+                step=step, status="used", detail=f"{first.model} {first.prompt_version}, ${cost:.5f}"
+            )
+        if mine:
+            reasons = sorted({c.rejected_reason for c in mine if c.rejected_reason})
+            return PathStep(step=step, status="failed", detail=f"answer rejected: {'; '.join(reasons)}")
+        if spec.name in run.skipped:
+            return PathStep(step=step, status="skipped", detail=run.skipped[spec.name])
+        prefix = f"{engine.value}: {spec.name} "
+        why = next((n.removeprefix(prefix) for n in run.notes if n.startswith(prefix)), None)
+        if why is None:
+            why = next(
+                (n.split(": ", 2)[2] for n in run.notes if n.startswith(f"{engine.value}: failed: ")), None
+            )
+        return PathStep(step=step, status="failed", detail=why or "no value found")
+
     ocr = ocr_step(document, ocr_pages)
     if checks:
         failed = [c.check for c in checks if not c.passed]
@@ -321,7 +347,8 @@ def _path(
         engine_step(Step.native, Engine.native),
         ocr,
         engine_step(Step.rules, Engine.rules),
-        PathStep(step=Step.ai_text, status="skipped", detail="no AI in this phase"),
-        PathStep(step=Step.ai_vision, status="skipped", detail="no AI in this phase"),
+        ai_step(Step.column_map, Engine.column_map),
+        ai_step(Step.ai_text, Engine.text_ai),
+        ai_step(Step.ai_vision, Engine.vision_ai),
         PathStep(step=Step.checks, status=status, detail=detail),
     ]

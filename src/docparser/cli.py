@@ -53,9 +53,15 @@ def evaluate(
     out: Path = Path("runs/evaluate"),
     results: Path | None = None,
     only_in: Path | None = None,
+    only_files: Path | None = None,
+    provider: str = "replay",
+    model: str = "gpt-6-luna",
+    yes: bool = False,
 ) -> None:
-    """Score a system that needs no AI: oracle, native, rules (no OCR) or ocr (rules with OCR). --system baseline
-    --results FILE scores stored baseline answers, every one counted as confirmed since the baseline shows no doubt."""
+    """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
+    vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
+    confirmed since the baseline shows no doubt. AI systems replay recorded answers; --provider openai pays for new
+    ones, after printing the most it could cost. --only-files FILE keeps the corpus files listed in FILE."""
     from random import Random
 
     from docparser.contracts.result import RunResult
@@ -66,7 +72,7 @@ def evaluate(
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
-    if system not in {"oracle", "native", "rules", "ocr", "baseline"}:
+    if system not in {"oracle", "native", "rules", "ocr", "text", "vision", "baseline"}:
         raise typer.BadParameter(f"unknown system '{system}'")
     if split not in {"dev", "calibration", "test"}:
         raise typer.BadParameter("split is dev, calibration or test")
@@ -78,6 +84,10 @@ def evaluate(
         lines = only_in.read_text(encoding="utf-8").splitlines()
         wanted = {RunResult.model_validate_json(line).document_id for line in lines}
         truths = [t for t in truths if t.document_id in wanted]
+    if only_files is not None:  # a list of corpus files, such as the tuning subset
+        listed = set(only_files.read_text(encoding="utf-8").split())
+        truths = [t for t in truths if t.file in listed]
+    ai = _runtime(system, provider, model, len(truths), yes)
     if system == "baseline":
         by_id = {t.document_id: t for t in truths}
         for line in results.read_text(encoding="utf-8").splitlines():
@@ -90,8 +100,10 @@ def evaluate(
         if system == "oracle":
             run = oracle(truth, schema, error_rate, rng)
         else:
-            engines = "native" if system == "native" else "rules"
-            run = parse_document(corpus / truth.file, schema, engines=engines, ocr=system == "ocr")
+            engines = {"native": "native", "text": "text", "vision": "vision"}.get(system, "rules")
+            run = parse_document(
+                corpus / truth.file, schema, engines=engines, ocr=system in {"ocr", "text", "vision"}, ai=ai
+            )
         rows.append((truth, run, score_run(schema, truth, run)))
     header = {
         "system": system,
@@ -99,10 +111,34 @@ def evaluate(
         "split": split,
         "cost_usd": "0" if system != "baseline" else "see baseline report",
     }
+    if ai is not None:
+        header |= {"provider": provider, "model": model, "ai_calls": str(ai.calls)}
     if system == "oracle":
         header["error_rate"] = str(error_rate)
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
     typer.echo(write_report(rows, out, header, sections).as_posix())
+
+
+def _runtime(system: str, provider: str, model: str, documents: int, yes: bool):
+    """The AI runtime for an AI system, after printing what a paid run could cost and asking above the limit."""
+    if system not in {"text", "vision"}:
+        return None
+    from docparser.ai.ledger import CONFIRM_ABOVE_USD, Ledger
+    from docparser.ai.prices import price
+    from docparser.ai.runtime import PER_DOCUMENT_USD, make_runtime
+
+    if provider not in {"replay", "openai"}:
+        raise typer.BadParameter("provider is replay or openai")
+    price(model)  # fails early on a model without a price
+    if provider == "openai":
+        bound = documents * PER_DOCUMENT_USD
+        typer.echo(
+            f"{documents} documents, at most ${bound:.4f} of new AI calls "
+            f"(${PER_DOCUMENT_USD} per document); spent so far ${Ledger().spent():.4f}"
+        )
+        if bound > CONFIRM_ABOVE_USD and not yes:
+            typer.confirm("Spend up to this much?", abort=True)
+    return make_runtime(provider, model)
 
 
 @app.command()
@@ -111,8 +147,11 @@ def run(
     type: str = typer.Option(..., "--type", help="Schema id, such as pay_stub"),
     engines: str = "rules",
     ocr: bool = typer.Option(True, "--ocr/--no-ocr", help="Read scans and photos with OCR"),
+    ai: str | None = typer.Option(None, "--ai", help="text or vision: add the AI engines"),
+    provider: str = "replay",
+    model: str = "gpt-6-luna",
 ) -> None:
-    """Parse one document without AI and show each value with its colour, evidence and path."""
+    """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used."""
     from docparser.pipeline import parse_document
 
     registry = load_registry()
@@ -120,7 +159,14 @@ def run(
         raise typer.BadParameter(f"unknown type '{type}'")
     if engines not in {"native", "rules"}:
         raise typer.BadParameter("engines is native or rules")
-    result = parse_document(file, registry[f"{type}.v1"], engines=engines, ocr=ocr)
+    if ai is not None and ai not in {"text", "vision"}:
+        raise typer.BadParameter("--ai is text or vision")
+    runtime = _runtime(ai, provider, model, 1, True) if ai else None
+    result = parse_document(
+        file, registry[f"{type}.v1"], engines=ai or engines, ocr=ocr or ai is not None, ai=runtime
+    )
+    if result.cost_usd:
+        typer.echo(f"AI cost ${result.cost_usd:.5f}")
     if result.error:
         typer.echo(f"rejected: {result.error}", err=True)
         raise typer.Exit(1)

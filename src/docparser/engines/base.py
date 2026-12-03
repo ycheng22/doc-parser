@@ -16,6 +16,7 @@ class EngineRun(Model):
     engine: Engine
     candidates: list[Candidate] = []
     notes: list[str] = []  # why a value was or was not proposed; never document text beyond labels
+    skipped: dict[str, str] = {}  # field -> why this engine was not asked for it
 
 
 def words(text: str) -> str:
@@ -101,3 +102,10 @@ def period_from(candidates: list[Candidate]) -> Period:
         start, end = date.fromisoformat(found["period_start"]), date.fromisoformat(found["period_end"])
         return (start, end) if start <= end else None
     return None
+
+
+def not_asked(engine: Engine, schema: DocSchema, reason: str, asked: set[str] | None = None) -> EngineRun:
+    """An engine run that asked nothing: every field (or every field outside `asked`) skipped for `reason`."""
+    return EngineRun(
+        engine=engine, skipped={f.name: reason for f in schema.fields if asked is None or f.name not in asked}
+    )
