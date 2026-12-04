@@ -1,0 +1,5 @@
+{% extends "loan_agreement/_base.html" %}{% block declarations %}<h1>{{ p.v("lender") }}</h1><div class="muted">Loan agreement made on {{ p.show_date(p.c("signed")) }}</div>
+<table style="margin:12px 0"><tr><th>Item<th>Detail</tr>
+<tr><td>{{ p.labels.borrower }}<td>{{ p.v("borrower") }}</tr><tr><td>{{ p.labels.loan_amount }}<td>{{ p.v("loan_amount") }}</tr><tr><td>{{ p.labels.apr }}<td>{{ p.v("apr") }}</tr><tr><td>{{ p.labels.term_months }}<td>{{ p.v("term_months") }}</tr>
+<tr><td>{{ p.labels.monthly_payment }}<td>{{ p.v("monthly_payment") }}</tr>{% if p.has("first_payment_date") %}<tr><td>{{ p.labels.first_payment_date }}<td>{{ p.v("first_payment_date") }}</tr>{% endif %}
+<tr><td>Total of payments<td>{{ p.m(p.x("total")) }}</tr><tr><td>Late fee<td>{{ p.m(p.x("late_fee")) }}</tr></table>{% endblock %}

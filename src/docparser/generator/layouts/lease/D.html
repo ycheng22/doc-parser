@@ -1,0 +1,2 @@
+{% extends "lease/_base.html" %}{% block layout_css %}.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin: 12px 0; }{% endblock %}{% block declarations %}<div class="c"><h1>{{ p.v("landlord") }}</h1><div class="muted">Residential lease</div></div><hr>
+<div class="grid">{{ p.kv("tenant") }}{{ p.kv("property_address") }}{{ p.kv("monthly_rent") }}{{ p.kv("security_deposit") }}{{ p.kv("start_date") }}{{ p.kv("end_date") }}{{ p.kv("notice_days") }}<div class="kv"><span class="k">Late charge</span> {{ p.m(p.x("late_fee")) }}</div></div>{% endblock %}

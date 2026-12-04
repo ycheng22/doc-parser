@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .clause span[data-field] { white-space: normal; }
+.run { display: flex; justify-content: space-between; font-size: .8em; color: #555; border-bottom: 1px solid #aaa; padding-bottom: 4px; margin-bottom: 14px; }
+.clause { margin: 0 0 12px; line-height: 1.5; } .sig { margin-top: 24px; display: flex; gap: 40px; } .sig div { flex: 1; border-top: 1px solid #333; padding-top: 4px; font-size: .85em; }
+{% block layout_css %}{% endblock %}{% endblock %}
+{% block body %}{% set total = p.c("pages")|int %}{% for n in range(1, total + 1) %}<section class="page">
+<div class="run"><span>Residential lease &middot; {{ p.v("landlord") }}</span><span>Page {{ n }} of {{ total }}</span></div>
+{% if n == 1 %}{% block declarations %}{% endblock %}{% endif %}
+{{ p.clauses(n) }}
+{% if n == total %}{{ p.injection() }}<div class="sig"><div>Landlord signature</div><div>Tenant signature</div><div>Date signed</div></div>{% endif %}
+</section>{% endfor %}{% endblock %}

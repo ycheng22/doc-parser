@@ -1,0 +1,46 @@
+id: lease
+version: 1
+title: Residential lease
+keywords: [lease, landlord, tenant, monthly rent, security deposit, lease term, premises, rental agreement]
+fields:
+  - name: landlord
+    type: text
+    question: Who is the landlord?
+    labels: [Landlord, Lessor, Owner]
+    required: true
+  - name: tenant
+    type: text
+    question: Who is the tenant?
+    labels: [Tenant, Lessee, Renter]
+  - name: property_address
+    type: text
+    question: What is the address of the rented property?
+    labels: [Property address, Premises, Rental address]
+  - name: monthly_rent
+    type: money
+    question: How much is the rent each month?
+    labels: [Monthly rent, Rent per month, Base rent]
+    required: true
+  - name: security_deposit
+    type: money
+    question: How much is the security deposit?
+    labels: [Security deposit, Deposit, Damage deposit]
+  - name: start_date
+    type: date
+    question: On what date does the lease start?
+    labels: [Lease start date, Commencement date, Move-in date]
+  - name: end_date
+    type: date
+    question: On what date does the lease end?
+    labels: [Lease end date, Termination date, Move-out date]
+  - name: notice_days
+    type: number
+    question: How many days of notice must the tenant give before moving out?
+    labels: [Notice period (days), Days of notice, Notice to vacate (days)]
+  - name: rent_can_rise
+    type: yes_no
+    question: Can the rent go up before the lease ends? UNKNOWN if the lease does not say.
+    semantic: true
+checks:
+  - use: date_order
+    args: {dates: [start_date, end_date]}

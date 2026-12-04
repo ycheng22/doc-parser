@@ -108,6 +108,25 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "coverage_limit": (["Insured amount"], ["Most we will pay"]),
         "installments": (["Billing plan"], ["Payments due"]),
     },
+    "loan_agreement": {
+        "lender": (["Financing company"], ["Loan issued by"]),
+        "borrower": (["Customer name"], ["Signer"]),
+        "loan_amount": (["Sum borrowed"], ["Funds advanced"]),
+        "apr": (["Yearly rate"], ["Cost of credit per year"]),
+        "term_months": (["Repayment period in months"], ["Months to repay"]),
+        "monthly_payment": (["Installment"], ["You pay each month"]),
+        "first_payment_date": (["Initial installment due"], ["Start of repayments"]),
+    },
+    "lease": {
+        "landlord": (["Owner of the premises"], ["Housing provider"]),
+        "tenant": (["Occupant"], ["Resident"]),
+        "property_address": (["Unit address"], ["Location of the dwelling"]),
+        "monthly_rent": (["Rent due each month"], ["Monthly charge for the unit"]),
+        "security_deposit": (["Refundable deposit"], ["Held as security"]),
+        "start_date": (["Possession begins"], ["Lease commences"]),
+        "end_date": (["Possession ends"], ["Lease expires"]),
+        "notice_days": (["Days to give notice"], ["Advance notice required (days)"]),
+    },
 }
 
 

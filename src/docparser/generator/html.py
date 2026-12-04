@@ -158,7 +158,7 @@ class Printer:
         for key, text in self.doc.notes.items():
             numbered = re.fullmatch(r"p(\d+)_\d+", key)
             if key in answers:
-                where = int(self.doc.context["flood_page"])
+                where = int(self.doc.context.get(f"{key}_page") or self.doc.context["flood_page"])
             elif numbered:
                 where = int(numbered.group(1))
             else:

@@ -15,6 +15,8 @@ from docparser.generator.bill import bills
 from docparser.generator.credit_card import credit_card_statements
 from docparser.generator.households import DocData, Household
 from docparser.generator.insurance import policies
+from docparser.generator.lease import leases
+from docparser.generator.loan import loans
 from docparser.generator.notice import notices
 from docparser.generator.tax_form import tax_forms
 from docparser.generator.transaction_export import transaction_exports
@@ -38,4 +40,6 @@ BREADTH: dict[str, TypeSpec] = {
     "notice": TypeSpec(values=notices, formats=["pdf", "scan", "photo"], per_household=3),
     "bill": TypeSpec(values=bills, formats=["pdf", "html", "docx", "photo"], per_household=3),
     "insurance_policy": TypeSpec(values=policies, formats=["pdf", "docx", "html"], per_household=2),
+    "loan_agreement": TypeSpec(values=loans, formats=["pdf", "docx", "md"], per_household=2),
+    "lease": TypeSpec(values=leases, formats=["pdf", "docx", "scan"], per_household=2),
 }
