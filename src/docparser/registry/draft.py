@@ -13,7 +13,9 @@ value stays at most yellow because the schema is not measured.
 Drafts are saved outside the repo, in ~/.docparser/drafts/, and `approve` copies one into the registry.
 """
 
+import os
 import re
+import reprlib
 import shutil
 import tempfile
 from decimal import Decimal
@@ -30,7 +32,7 @@ from docparser.checks.signatures import CONSTANTS, LISTS, OPTIONAL, REQUIRED, pr
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.values import FieldType
 from docparser.engines.retrieval import lines_of
-from docparser.registry.loader import SchemaError, load_registry, load_schema
+from docparser.registry.loader import SchemaError, load_registry, read_schema
 from docparser.registry.model import CheckSpec, ColumnSpec, DocSchema, FieldSpec, reference_types
 
 MAX_FIELDS = 20
@@ -53,10 +55,18 @@ CHECK_KEYS = {"use", "args", "constants"}
 ARG_NAMES = sorted({a for table in (REQUIRED, OPTIONAL) for args in table.values() for a in args})
 
 
+_SHORT = reprlib.Repr(maxlevel=2, maxlist=3, maxdict=3, maxstring=30, maxother=30)
+
+
 def _shown(value: object) -> str:
-    """A name as it appears in a reason: quoted and cut short, since it came from the AI."""
-    text = repr(value)
+    """A value as it appears in a reason: quoted and cut short (any type, any size), since it came from the AI."""
+    text = _SHORT.repr(value)
     return text if len(text) <= 40 else text[:37] + "..."
+
+
+def _one_of(value: object, allowed: set[str] | dict) -> bool:
+    """A string from a fixed list; any other type (a list, a dict, a number, None) is not, and is never hashed."""
+    return isinstance(value, str) and value in allowed
 
 
 def _message(error: ValidationError) -> str:
@@ -109,7 +119,7 @@ def _column(raw: object, field: str, taken: set[str], dropped: list[str]) -> Col
         dropped.append(f"field '{field}': column '{name}' appears twice, the second dropped")
         return None
     kinds = {t.value for t in FieldType} - {FieldType.table.value}
-    if raw.get("type") not in kinds:
+    if not _one_of(raw.get("type"), kinds):
         dropped.append(
             f"field '{field}': column '{name}' dropped: type {_shown(raw.get('type'))} is not allowed"
         )
@@ -133,7 +143,7 @@ def _field(raw: object, number: int, taken: set[str], dropped: list[str]) -> Fie
     if name in taken:
         dropped.append(f"field '{name}' appears twice, the second dropped")
         return None
-    if raw.get("type") not in {t.value for t in FieldType}:
+    if not _one_of(raw.get("type"), {t.value for t in FieldType}):
         dropped.append(f"field '{name}' dropped: type {_shown(raw.get('type'))} is not a field type")
         return None
     kind = FieldType(raw["type"])
@@ -145,10 +155,9 @@ def _field(raw: object, number: int, taken: set[str], dropped: list[str]) -> Fie
         )
         question = f"What is the {name.replace('_', ' ')}?"
     columns: list[ColumnSpec] = []
-    raw_columns = raw.get("columns") or []
+    raw_columns = raw.get("columns")
+    raw_columns = raw_columns if isinstance(raw_columns, list) else []
     if kind is FieldType.table:
-        if not isinstance(raw_columns, list):
-            raw_columns = []
         seen: set[str] = set()
         for value in raw_columns:
             if len(columns) == MAX_COLUMNS:
@@ -195,7 +204,7 @@ def _check(raw: object, number: int, types: dict[str, str], dropped: list[str]) 
         dropped.append(f"check {number}: not an object, dropped")
         return None
     use = raw.get("use")
-    if use not in REQUIRED:
+    if not _one_of(use, REQUIRED):
         dropped.append(f"check {number} dropped: {_shown(use)} is not a check in the library")
         return None
     args, constants = _pairs(raw.get("args"), "fields"), _pairs(raw.get("constants"), "value")
@@ -205,6 +214,9 @@ def _check(raw: object, number: int, types: dict[str, str], dropped: list[str]) 
     kinds = REQUIRED[use] | OPTIONAL.get(use, {})
     shaped: dict[str, str | list[str]] = {}
     for name, value in args.items():
+        if not isinstance(name, str):
+            dropped.append(f"check {number} ({use}) dropped: argument {_shown(name)} is not a name")
+            return None
         values = value if isinstance(value, list) else [value]
         if not all(isinstance(v, str) for v in values):
             dropped.append(f"check {number} ({use}) dropped: argument {_shown(name)} does not name fields")
@@ -212,6 +224,9 @@ def _check(raw: object, number: int, types: dict[str, str], dropped: list[str]) 
         shaped[name] = values if kinds.get(name) in LISTS or len(values) != 1 else values[0]
     texts = {}
     for name, value in constants.items():
+        if not isinstance(name, str):
+            dropped.append(f"check {number} ({use}) dropped: constant {_shown(name)} is not a name")
+            return None
         if isinstance(value, int | float) and not isinstance(value, bool):
             value = str(value)
         if not isinstance(value, str):
@@ -375,21 +390,38 @@ def drafts_folder() -> Path:
     return home() / "drafts"
 
 
+def _write_atomically(path: Path, data: bytes) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def save_draft(schema: DocSchema) -> Path:
-    """~/.docparser/drafts/<id>.v1.yaml, outside the repo."""
+    """~/.docparser/drafts/<id>.v1.yaml, outside the repo, written atomically. An existing file is never overwritten
+    (it may have been edited by hand before approval): a draft with the same content returns that file, a different
+    one is saved beside it as <id>.v1.2.yaml, <id>.v1.3.yaml and so on. The returned name says which."""
     folder = drafts_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{schema.key}.yaml"
-    path.write_bytes(
-        _yaml(schema, f"Drafted by AI ({PROMPT_VERSION}) for an unknown document. Not reviewed.")
-    )
-    return path
+    data = _yaml(schema, f"Drafted by AI ({PROMPT_VERSION}) for an unknown document. Not reviewed.")
+    for number in range(1, 1000):
+        path = folder / (f"{schema.key}.yaml" if number == 1 else f"{schema.key}.{number}.yaml")
+        if not path.exists():
+            _write_atomically(path, data)
+            return path
+        if path.read_bytes() == data:
+            return path
+    raise OSError("too many different drafts for one document")
 
 
 def approve(path: Path, type_id: str, root: Path = Path("schemas")) -> Path:
     """Copy a draft into the registry as <type_id>.v1 with origin "approved", after the same validation as
     `schemas check` passes on the registry with it added. Approved fields stay at most yellow until measured."""
-    draft = load_schema(path)
+    draft = read_schema(path)
+    if not re.fullmatch(rf"{re.escape(draft.key)}(\.\d+)?\.yaml", path.name):
+        raise SchemaError(f"{path.name}: file name should be {draft.key}.yaml (or {draft.key}.N.yaml)")
     if draft.origin != "draft":
         raise SchemaError(f"{path.name}: not a draft (origin {draft.origin})")
     if not NAME.fullmatch(type_id) or type_id.startswith("draft_"):
@@ -411,5 +443,5 @@ def approve(path: Path, type_id: str, root: Path = Path("schemas")) -> Path:
             shutil.copy(existing_file, trial / existing_file.name)
         (trial / target.name).write_bytes(text)
         load_registry(trial)  # the validation `schemas check` runs, on the registry with the new file
-    target.write_bytes(text)
+    _write_atomically(target, text)
     return target

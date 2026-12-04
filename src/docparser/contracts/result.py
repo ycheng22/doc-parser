@@ -88,3 +88,6 @@ class RunResult(Model):
     ai_cost_usd: dict[str, Decimal] = {}  # AI engine task -> what its answers cost at list prices
     classification: Classification | None = None
     draft_notes: list[str] = []  # an unknown document's drafted schema: what was dropped or trimmed, and why
+    draft_file: str | None = (
+        None  # its file name in the drafts folder (~/.docparser/drafts/); None when not saved
+    )

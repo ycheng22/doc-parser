@@ -12,7 +12,8 @@ class SchemaError(Exception):
     """A schema file is wrong; the message names the file and the problem."""
 
 
-def load_schema(path: Path) -> DocSchema:
+def read_schema(path: Path) -> DocSchema:
+    """A validated schema from a file, whatever the file is called."""
     try:
         schema = DocSchema.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     except ValidationError as error:
@@ -20,6 +21,11 @@ def load_schema(path: Path) -> DocSchema:
         raise SchemaError(f"{path.name}: {problems}") from error
     except yaml.YAMLError as error:
         raise SchemaError(f"{path.name}: {error}") from error
+    return schema
+
+
+def load_schema(path: Path) -> DocSchema:
+    schema = read_schema(path)
     if path.name != f"{schema.key}.yaml":
         raise SchemaError(f"{path.name}: file name should be {schema.key}.yaml")
     return schema

@@ -247,9 +247,15 @@ def run(
         typer.echo(f"type: {c.type or 'unknown'} (by {c.by}; scores {top})")
         typer.echo(f"  {path_step(c).detail}")
     if result.schema_id.startswith("draft_"):
+        from docparser.registry.draft import drafts_folder
+
+        where = (
+            f"saved as {(drafts_folder() / result.draft_file).as_posix()}"
+            if result.draft_file
+            else "not saved (see the draft notes)"
+        )
         typer.echo(
-            f"drafted schema {result.schema_id}, saved as ~/.docparser/drafts/{result.schema_id}.yaml "
-            f"({len(result.fields)} fields; every value at most yellow)"
+            f"drafted schema {result.schema_id}, {where} ({len(result.fields)} fields; every value at most yellow)"
         )
     for note in result.draft_notes:
         typer.echo(f"  draft: {note}")

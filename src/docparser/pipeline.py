@@ -9,10 +9,11 @@ from typing import Literal
 
 from docparser.ai.runtime import AIRuntime
 from docparser.classify.classifier import classify, given, latest, path_step, yellow_reasons
+from docparser.contracts.candidate import Engine
 from docparser.contracts.classification import Classification
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.result import FieldResult, PathStep, RunResult, Step
-from docparser.engines.base import NOT_ASKED, EngineRun, period_from
+from docparser.engines.base import NOT_ASKED, EngineRun, not_asked, period_from
 from docparser.engines.column_map import run_column_map
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
@@ -29,6 +30,7 @@ from docparser.resolve.resolver import finish, resolve
 Engines = Literal["native", "rules", "text", "vision"]
 AI_UNAVAILABLE = "ai_unavailable"
 NO_DRAFT = "unknown: no usable draft"
+NO_VISION = "the schema is not from the registry, and a vision reading has no line or quote to check"
 NOT_MEASURED = {
     "draft": "the schema was drafted by AI and is not measured",
     "approved": "the schema was approved from an AI draft and is not measured",
@@ -104,7 +106,10 @@ def _with_ai(
     asked = escalate(document, schema, fields)
     runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision, asked.text))
     fields = resolve(document, schema, runs)
-    if vision:
+    if vision and schema.origin != "registry":
+        runs.append(not_asked(Engine.vision_ai, schema, NO_VISION))
+        fields = resolve(document, schema, runs)
+    elif vision:
         asked = escalate(document, schema, fields)
         runs.append(
             _explained(
@@ -144,7 +149,8 @@ def parse_document(
     against `registry` (the schema files by default), with an AI tie-break when `ai` is given; a type that was not
     a clear rules decision holds every value to at most yellow. A document of no registered type gets a schema drafted
     by AI (with AI only), saved to ~/.docparser/drafts/, and the same engines; a schema that is not from the registry
-    (drafted, or approved from a draft) holds every value to at most yellow."""
+    (drafted, or approved from a draft) holds every value to at most yellow, and skips vision, whose readings have no
+    line or quote to check."""
     started = time.perf_counter()
     system = system_name(engines, ocr)
     try:
@@ -156,6 +162,7 @@ def parse_document(
     if ai is not None:
         ai.start_document()
     notes: list[str] = []
+    draft_file: str | None = None
     if schema is None:
         registry = registry if registry is not None else load_registry()
         classification = classify(document, registry, ai)
@@ -165,13 +172,23 @@ def parse_document(
                     document, classification, system, ai, started, ["AI is off: no schema drafted"]
                 )
             ai.extra_usd = DRAFT_USD
-            schema, notes = draft_schema(document, ai)
+            try:
+                schema, notes = draft_schema(document, ai)
+            except Exception as error:  # a draft is AI-authored input: nothing in it may stop the run
+                schema, notes = None, [f"drafting failed ({type(error).__name__})"]
             if schema is None:
                 return _unknown(document, classification, system, ai, started, notes)
             try:
-                save_draft(schema)
-            except OSError:
-                notes.append("the draft could not be saved to ~/.docparser/drafts/")
+                saved = save_draft(schema)
+            except OSError as error:  # the reason only, never the path (it names the home folder)
+                notes.append(f"the draft could not be saved ({error.strerror or type(error).__name__})")
+            else:
+                draft_file = saved.name
+                if saved.name != f"{schema.key}.yaml":
+                    notes.append(
+                        f"a different {schema.key}.yaml was already saved and was kept; "
+                        f"this draft was saved beside it as {saved.name}"
+                    )
         else:
             schema = latest(registry)[classification.type]
     else:
@@ -208,4 +225,5 @@ def parse_document(
         warnings=warnings,
         classification=classification,
         draft_notes=notes,
+        draft_file=draft_file,
     )
