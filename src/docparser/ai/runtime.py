@@ -22,6 +22,8 @@ class AIRuntime:
         self.provider = provider
         self.model = model
         self.per_document_usd = per_document_usd
+        # added to the cap for this document only, such as a schema draft's allowance
+        self.extra_usd = Decimal(0)
         self.spent_usd = Decimal(0)
         self.notes: list[str] = []
         self.by_task: dict[str, int] = {}  # this document's requests per task
@@ -31,6 +33,7 @@ class AIRuntime:
 
     def start_document(self) -> None:
         self.spent_usd = Decimal(0)
+        self.extra_usd = Decimal(0)
         self.notes = []
         self.by_task, self.cost_by_task = {}, {}
 
@@ -38,7 +41,7 @@ class AIRuntime:
         if self._failures >= BREAKER_FAILURES:
             self.notes.append(f"AI stopped after {BREAKER_FAILURES} failed calls in a row")
             return None
-        if self.spent_usd + worst_case_usd(request) > self.per_document_usd:
+        if self.spent_usd + worst_case_usd(request) > self.per_document_usd + self.extra_usd:
             self.notes.append("document AI budget reached")
             return None
         self.calls += 1

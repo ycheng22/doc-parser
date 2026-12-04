@@ -87,3 +87,4 @@ class RunResult(Model):
     ai_calls: dict[str, int] = {}  # AI engine task -> requests made for this document, replayed or paid
     ai_cost_usd: dict[str, Decimal] = {}  # AI engine task -> what its answers cost at list prices
     classification: Classification | None = None
+    draft_notes: list[str] = []  # an unknown document's drafted schema: what was dropped or trimmed, and why

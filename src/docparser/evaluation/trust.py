@@ -16,7 +16,9 @@ from collections.abc import Callable
 from docparser.contracts.locations import PageBox
 from docparser.contracts.result import Color, RunResult
 from docparser.contracts.truth import Truth
-from docparser.evaluation.compare import FieldScore, Outcome
+from docparser.contracts.values import FieldType, normalize
+from docparser.evaluation.compare import FieldScore, Outcome, _canonical
+from docparser.registry.model import DocSchema
 
 Row = tuple[Truth, RunResult, list[FieldScore]]
 GOOD = (Outcome.correct, Outcome.correct_absent)
@@ -242,5 +244,94 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
                 f"| {truth} | {got} | {n} |"
                 for (truth, got), n in sorted(confused.items(), key=lambda item: (-item[1], item[0]))
             ),
+        ]
+    }
+
+
+def _matches(truth_type: FieldType, truth_value: str, found: str) -> bool:
+    """A drafted value equals a truth value, read as the truth's type (the drafted field may have another type)."""
+    if truth_type is FieldType.text:
+        return _canonical(FieldType.text, found) == _canonical(FieldType.text, truth_value)
+    return normalize(truth_type, found) == truth_value
+
+
+def draft_measures(rows: list[Row], schemas: dict[str, DocSchema]) -> dict:
+    """For documents run with --classify (and usually --hold-out): how often the type was unknown, whether a schema
+    was drafted, and how much of the truth the drafted fields found.
+
+    value recall: of the truth's scalar values (not tables, not yes/no, present), the share equal, canonical by the
+    truth's type, to the value of some drafted field. Yes/no is left out: any drafted YES would match any true YES.
+    Every drafted value must have evidence (blocks and a quote); `without_evidence` counts those that do not."""
+    found: dict = defaultdict(int)
+    for truth, run, _ in rows:
+        found["documents"] += 1
+        found["cost"] += run.cost_usd
+        found["draft_cost"] += run.ai_cost_usd.get("schema_draft", 0)
+        unknown = run.classification is not None and run.classification.type is None
+        drafted = run.schema_id.startswith("draft_")
+        found["unknown"] += unknown
+        found["drafted"] += drafted
+        found["no_draft"] += unknown and not drafted
+        schema = schemas[f"{truth.document_type}.v1"]
+        wanted = [
+            (spec.type, truth.fields[spec.name].value)
+            for spec in schema.fields
+            if spec.type not in (FieldType.table, FieldType.yes_no)
+            and isinstance(truth.fields[spec.name].value, str)
+        ]
+        values = [
+            f
+            for f in (run.fields.values() if drafted else [])
+            if isinstance(f.value, str) and f.value != "UNKNOWN"
+        ]
+        found["truth_values"] += len(wanted)
+        found["truth_values_drafted"] += len(wanted) if drafted else 0
+        found["recalled"] += sum(any(_matches(t, v, f.value) for f in values) for t, v in wanted)
+        if drafted:
+            found["fields"] += len(run.fields)
+            found["values"] += len(values)
+            found["green"] += sum(f.color is Color.green for f in values)
+            found["without_evidence"] += sum(
+                not any(e.block_ids and e.quote for e in f.evidence) for f in values
+            )
+    return dict(found)
+
+
+def draft_row(name: str, m: dict) -> str:
+    drafted = m.get("drafted", 0)
+    documents = m.get("documents", 0)
+    return (
+        f"| {name} | {documents} | {m.get('unknown', 0)} ({_share(m.get('unknown', 0), documents)}) "
+        f"| {drafted} | {_share(m.get('recalled', 0), m.get('truth_values', 0))} "
+        f"| {_share(m.get('recalled', 0), m.get('truth_values_drafted', 0))} | {m.get('without_evidence', 0)} "
+        f"| {m.get('green', 0)} | {m.get('fields', 0) / drafted if drafted else 0:.1f} "
+        f"| {m.get('values', 0) / drafted if drafted else 0:.1f} "
+        f"| ${m.get('cost', 0) / documents if documents else 0:.5f} |"
+    )
+
+
+DRAFT_HEADER = [
+    "| | Documents | Said unknown | Drafted | Value recall (all) | Value recall (drafted) | Values without evidence "
+    "| Green | Fields per draft | Values per draft | Cost per document |",
+    "|---|---|---|---|---|---|---|---|---|---|---|",
+]
+
+
+def drafted_section(rows: list[Row], schemas: dict[str, DocSchema]) -> dict[str, list[str]]:
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        groups[row[0].document_type].append(row)
+    every = draft_measures(rows, schemas)
+    return {
+        "Unknown documents and drafted schemas": [
+            "- value recall: the share of the truth's scalar values (not tables or yes/no) equal to the value of "
+            "some drafted field, canonical by the truth's type; 'all' counts every document, 'drafted' only those "
+            "that got a draft",
+            f"- no usable draft: {every.get('no_draft', 0)}; schema draft calls cost "
+            f"${every.get('draft_cost', 0):.5f}",
+            "",
+            *DRAFT_HEADER,
+            draft_row("all", every),
+            *(draft_row(name, draft_measures(g, schemas)) for name, g in sorted(groups.items())),
         ]
     }

@@ -32,6 +32,24 @@ def schemas_check(root: Path = Path("schemas")) -> None:
     typer.echo(f"{len(registry)} schemas OK")
 
 
+@schemas_app.command("approve")
+def schemas_approve(
+    draft: Path,
+    id: str = typer.Option(..., "--id", help="The new type's id, such as utility_letter"),
+    root: Path = Path("schemas"),
+) -> None:
+    """Copy a drafted schema (from ~/.docparser/drafts/) into the registry as <id>.v1.yaml with origin "approved",
+    after `schemas check` passes on the registry with it added. Its fields stay at most yellow until measured."""
+    from docparser.registry.draft import approve
+
+    try:
+        path = approve(draft, id, root)
+    except SchemaError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"approved: {path.as_posix()} (origin approved, values at most yellow until measured)")
+
+
 @app.command()
 def generate(
     seed: int = 20261201,
@@ -69,20 +87,25 @@ def evaluate(
     classify: bool = typer.Option(
         False, "--classify", help="Classify each document instead of giving its type"
     ),
+    hold_out: str | None = typer.Option(
+        None, "--hold-out", help="With --classify: remove this type from the registry (leave one type out)"
+    ),
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
     confirmed since the baseline shows no doubt. AI systems replay recorded answers; --provider openai pays for new
     ones, after printing the most it could cost. --only-files FILE keeps the corpus files listed in FILE.
     --classify runs without the truth's type (text and vision systems break ties with AI) and scores with the truth's
-    schema: every field of a misclassified document counts as missed."""
+    schema: every field of a misclassified document counts as missed; a document of no registered type gets an
+    AI-drafted schema (text and vision systems). --hold-out TYPE removes TYPE from the registry the classifier sees,
+    to measure drafting on a type the system has never seen."""
     from random import Random
 
     from docparser.contracts.result import RunResult
     from docparser.evaluation.compare import score_run
     from docparser.evaluation.oracle import oracle
     from docparser.evaluation.report import write_report
-    from docparser.evaluation.trust import ai_sections, classifier_section, trust_sections
+    from docparser.evaluation.trust import ai_sections, classifier_section, drafted_section, trust_sections
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
@@ -95,6 +118,13 @@ def evaluate(
     if classify and system in {"oracle", "baseline"}:
         raise typer.BadParameter("--classify needs a system that parses documents")
     registry, rng, rows = load_registry(), Random(0), []
+    known = registry
+    if hold_out is not None:
+        if not classify:
+            raise typer.BadParameter("--hold-out needs --classify")
+        if f"{hold_out}.v1" not in registry:
+            raise typer.BadParameter(f"unknown type '{hold_out}'")
+        known = {key: schema for key, schema in registry.items() if schema.id != hold_out}
     truths = [t for t in read_manifest(corpus) if t.split == split]
     if only_in is not None:  # the documents another run measured, such as the AI baseline
         lines = only_in.read_text(encoding="utf-8").splitlines()
@@ -103,7 +133,7 @@ def evaluate(
     if only_files is not None:  # a list of corpus files, such as the tuning subset
         listed = set(only_files.read_text(encoding="utf-8").split())
         truths = [t for t in truths if t.file in listed]
-    ai = _runtime(system, provider, model, len(truths), yes)
+    ai = _runtime(system, provider, model, len(truths), yes, drafts=classify)
     if system == "baseline":
         by_id = {t.document_id: t for t in truths}
         for line in results.read_text(encoding="utf-8").splitlines():
@@ -123,7 +153,7 @@ def evaluate(
                 engines=engines,
                 ocr=system in {"ocr", "text", "vision"},
                 ai=ai,
-                registry=registry,
+                registry=known,
             )
             if classify and not run.error and run.document_type != truth.document_type:
                 run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
@@ -140,30 +170,38 @@ def evaluate(
         header["error_rate"] = str(error_rate)
     if classify:
         header["classify"] = "yes, the truth's type not given"
+    if hold_out is not None:
+        header["hold_out"] = f"{hold_out} (removed from the registry)"
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
     if classify:
         sections |= classifier_section(rows)
+    if classify and ai is not None:
+        sections |= drafted_section(rows, registry)
     if ai is not None:
         sections |= ai_sections(rows)
     typer.echo(write_report(rows, out, header, sections).as_posix())
 
 
-def _runtime(system: str, provider: str, model: str, documents: int, yes: bool):
-    """The AI runtime for an AI system, after printing what a paid run could cost and asking above the limit."""
+def _runtime(system: str, provider: str, model: str, documents: int, yes: bool, drafts: bool = False):
+    """The AI runtime for an AI system, after printing what a paid run could cost and asking above the limit. With
+    `drafts` (classifying), any document may be unknown and spend a schema draft's allowance as well."""
     if system not in {"text", "vision"}:
         return None
     from docparser.ai.ledger import CONFIRM_ABOVE_USD, Ledger
     from docparser.ai.prices import price
     from docparser.ai.runtime import PER_DOCUMENT_USD, make_runtime
+    from docparser.registry.draft import DRAFT_USD
 
     if provider not in {"replay", "openai"}:
         raise typer.BadParameter("provider is replay or openai")
     price(model)  # fails early on a model without a price
     if provider == "openai":
-        bound = documents * PER_DOCUMENT_USD
+        each = PER_DOCUMENT_USD + (DRAFT_USD if drafts else 0)
+        bound = documents * each
         typer.echo(
             f"{documents} documents, at most ${bound:.4f} of new AI calls "
-            f"(${PER_DOCUMENT_USD} per document); spent so far ${Ledger().spent():.4f}"
+            f"(${each} per document{', a schema draft included' if drafts else ''}); "
+            f"spent so far ${Ledger().spent():.4f}"
         )
         if bound > CONFIRM_ABOVE_USD and not yes:
             typer.confirm("Spend up to this much?", abort=True)
@@ -191,7 +229,7 @@ def run(
         raise typer.BadParameter("engines is native or rules")
     if ai is not None and ai not in {"text", "vision"}:
         raise typer.BadParameter("--ai is text or vision")
-    runtime = _runtime(ai, provider, model, 1, True) if ai else None
+    runtime = _runtime(ai, provider, model, 1, True, drafts=type is None) if ai else None
     result = parse_document(
         file,
         registry[f"{type}.v1"] if type else None,
@@ -208,6 +246,13 @@ def run(
         top = ", ".join(f"{name} {value:g}" for name, value in ranked(c.scores)[:3])
         typer.echo(f"type: {c.type or 'unknown'} (by {c.by}; scores {top})")
         typer.echo(f"  {path_step(c).detail}")
+    if result.schema_id.startswith("draft_"):
+        typer.echo(
+            f"drafted schema {result.schema_id}, saved as ~/.docparser/drafts/{result.schema_id}.yaml "
+            f"({len(result.fields)} fields; every value at most yellow)"
+        )
+    for note in result.draft_notes:
+        typer.echo(f"  draft: {note}")
     if result.error:
         typer.echo(f"rejected: {result.error}", err=True)
         raise typer.Exit(1)

@@ -167,7 +167,7 @@ def run_check(
         return None
     try:
         passed, detail = run({**check.args, **check.constants}, values, zero_if_absent)
-    except _Missing:
+    except (_Missing, ArithmeticError):  # a value too large or odd to compute with (decimal or date overflow)
         return None
     return CheckResult(check=check.use, passed=passed, detail=detail, fields=_names(check.args))
 
