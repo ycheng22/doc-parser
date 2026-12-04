@@ -90,6 +90,9 @@ def evaluate(
     hold_out: str | None = typer.Option(
         None, "--hold-out", help="With --classify: remove this type from the registry (leave one type out)"
     ),
+    questions: Path | None = typer.Option(
+        None, "--questions", help="Add these custom questions (such as config/questions.yaml) and score them"
+    ),
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
@@ -98,14 +101,21 @@ def evaluate(
     --classify runs without the truth's type (text and vision systems break ties with AI) and scores with the truth's
     schema: every field of a misclassified document counts as missed; a document of no registered type gets an
     AI-drafted schema (text and vision systems). --hold-out TYPE removes TYPE from the registry the classifier sees,
-    to measure drafting on a type the system has never seen."""
+    to measure drafting on a type the system has never seen. --questions FILE adds each type's custom questions
+    (text and vision systems) and scores each against its answer field's truth, in a section of its own."""
     from random import Random
 
     from docparser.contracts.result import RunResult
     from docparser.evaluation.compare import score_run
     from docparser.evaluation.oracle import oracle
     from docparser.evaluation.report import write_report
-    from docparser.evaluation.trust import ai_sections, classifier_section, drafted_section, trust_sections
+    from docparser.evaluation.trust import (
+        ai_sections,
+        classifier_section,
+        drafted_section,
+        questions_section,
+        trust_sections,
+    )
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
@@ -118,6 +128,16 @@ def evaluate(
     if classify and system in {"oracle", "baseline"}:
         raise typer.BadParameter("--classify needs a system that parses documents")
     registry, rng, rows = load_registry(), Random(0), []
+    asked = {}
+    if questions is not None:
+        from docparser.engines.custom import load_questions
+
+        if system not in {"text", "vision"}:
+            raise typer.BadParameter("--questions needs the text or vision system: questions go to text AI")
+        try:
+            asked = load_questions(registry, questions)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise typer.BadParameter(f"{questions.as_posix()}: {error}") from error
     known = registry
     if hold_out is not None:
         if not classify:
@@ -133,7 +153,7 @@ def evaluate(
     if only_files is not None:  # a list of corpus files, such as the tuning subset
         listed = set(only_files.read_text(encoding="utf-8").split())
         truths = [t for t in truths if t.file in listed]
-    ai = _runtime(system, provider, model, len(truths), yes, drafts=classify)
+    ai = _runtime(system, provider, model, len(truths), yes, drafts=classify, questions=bool(asked))
     if system == "baseline":
         by_id = {t.document_id: t for t in truths}
         for line in results.read_text(encoding="utf-8").splitlines():
@@ -154,6 +174,7 @@ def evaluate(
                 ocr=system in {"ocr", "text", "vision"},
                 ai=ai,
                 registry=known,
+                questions=[q for q, _ in asked.get(truth.document_type, [])] or None,
             )
             if classify and not run.error and run.document_type != truth.document_type:
                 run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
@@ -170,6 +191,8 @@ def evaluate(
         header["error_rate"] = str(error_rate)
     if classify:
         header["classify"] = "yes, the truth's type not given"
+    if asked:
+        header["questions"] = f"{questions.as_posix()} ({sum(map(len, asked.values()))} questions)"
     if hold_out is not None:
         header["hold_out"] = f"{hold_out} (removed from the registry)"
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
@@ -177,30 +200,43 @@ def evaluate(
         sections |= classifier_section(rows)
     if classify and ai is not None:
         sections |= drafted_section(rows, registry)
+    if asked:
+        sections |= questions_section(rows, asked)
     if ai is not None:
         sections |= ai_sections(rows)
     typer.echo(write_report(rows, out, header, sections).as_posix())
 
 
-def _runtime(system: str, provider: str, model: str, documents: int, yes: bool, drafts: bool = False):
+def _runtime(
+    system: str,
+    provider: str,
+    model: str,
+    documents: int,
+    yes: bool,
+    drafts: bool = False,
+    questions: bool = False,
+):
     """The AI runtime for an AI system, after printing what a paid run could cost and asking above the limit. With
-    `drafts` (classifying), any document may be unknown and spend a schema draft's allowance as well."""
+    `drafts` (classifying), any document may be unknown and spend a schema draft's allowance as well; with
+    `questions`, each document's custom questions have an allowance of their own."""
     if system not in {"text", "vision"}:
         return None
     from docparser.ai.ledger import CONFIRM_ABOVE_USD, Ledger
     from docparser.ai.prices import price
     from docparser.ai.runtime import PER_DOCUMENT_USD, make_runtime
+    from docparser.engines.custom import QUESTION_USD
     from docparser.registry.draft import DRAFT_USD
 
     if provider not in {"replay", "openai"}:
         raise typer.BadParameter("provider is replay or openai")
     price(model)  # fails early on a model without a price
     if provider == "openai":
-        each = PER_DOCUMENT_USD + (DRAFT_USD if drafts else 0)
+        each = PER_DOCUMENT_USD + (DRAFT_USD if drafts else 0) + (QUESTION_USD if questions else 0)
         bound = documents * each
+        extras = [w for w, on in (("a schema draft", drafts), ("custom questions", questions)) if on]
         typer.echo(
             f"{documents} documents, at most ${bound:.4f} of new AI calls "
-            f"(${each} per document{', a schema draft included' if drafts else ''}); "
+            f"(${each} per document{', ' + ' and '.join(extras) + ' included' if extras else ''}); "
             f"spent so far ${Ledger().spent():.4f}"
         )
         if bound > CONFIRM_ABOVE_USD and not yes:
@@ -217,9 +253,22 @@ def run(
     ai: str | None = typer.Option(None, "--ai", help="text or vision: add the AI engines"),
     provider: str = "replay",
     model: str = "gpt-6-luna",
+    ask: list[str] = typer.Option(
+        [], "--ask", help="Your own question about the document (repeatable); needs --ai"
+    ),
+    as_: list[str] = typer.Option(
+        [],
+        "--as",
+        help="The answer's type for the --ask at the same position: text, date, money, number, percent, yes_no, or "
+        "auto (a question starting with is/are/does/... is yes_no, others text)",
+    ),
 ) -> None:
     """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used.
-    Without --type the document is classified first (with --ai, an AI tie-break where the rules are not clear)."""
+    Without --type the document is classified first (with --ai, an AI tie-break where the rules are not clear).
+    --ask adds your own question, answered by text AI from a quoted line, at most yellow; the schema's own fields
+    are the same with and without it."""
+    from docparser.contracts.values import FieldType
+    from docparser.engines.custom import custom_field
     from docparser.pipeline import parse_document
 
     registry = load_registry()
@@ -229,7 +278,19 @@ def run(
         raise typer.BadParameter("engines is native or rules")
     if ai is not None and ai not in {"text", "vision"}:
         raise typer.BadParameter("--ai is text or vision")
-    runtime = _runtime(ai, provider, model, 1, True, drafts=type is None) if ai else None
+    if ask and ai is None:
+        raise typer.BadParameter("--ask needs --ai text or vision: questions are answered by text AI")
+    if len(as_) > len(ask):
+        raise typer.BadParameter("more --as than --ask")
+    kinds = [None if a == "auto" else a for a in as_] + [None] * (len(ask) - len(as_))
+    try:
+        questions = [
+            custom_field(q, FieldType(k) if k else None, i)
+            for i, (q, k) in enumerate(zip(ask, kinds, strict=True), 1)
+        ]
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+    runtime = _runtime(ai, provider, model, 1, True, drafts=type is None, questions=bool(ask)) if ai else None
     result = parse_document(
         file,
         registry[f"{type}.v1"] if type else None,
@@ -237,7 +298,9 @@ def run(
         ocr=ocr or ai is not None,
         ai=runtime,
         registry=registry,
+        questions=questions or None,
     )
+    said = dict(zip(result.custom, (q.question for q in questions), strict=False))
     if result.cost_usd:
         typer.echo(f"AI cost ${result.cost_usd:.5f}")
     if (c := result.classification) is not None and c.by != "given":
@@ -268,6 +331,8 @@ def run(
         colour = f"{field.color.value} ({field.reason.value})" if field.color and field.reason else "not read"
         value = field.value if not isinstance(field.value, list) else f"{len(field.value)} rows"
         typer.echo(f"\n{name}: {value}  [{colour}]")
+        if name in said:
+            typer.echo(f"  question: {said[name]!r} (custom, at most yellow)")
         if field.evidence:
             evidence = field.evidence[0]
             where = {

@@ -17,8 +17,8 @@ from docparser.contracts.locations import PageBox
 from docparser.contracts.result import Color, RunResult
 from docparser.contracts.truth import Truth
 from docparser.contracts.values import FieldType, normalize
-from docparser.evaluation.compare import FieldScore, Outcome, _canonical
-from docparser.registry.model import DocSchema
+from docparser.evaluation.compare import FieldScore, Outcome, _canonical, compare_field
+from docparser.registry.model import DocSchema, FieldSpec
 
 Row = tuple[Truth, RunResult, list[FieldScore]]
 GOOD = (Outcome.correct, Outcome.correct_absent)
@@ -150,6 +150,8 @@ def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
             cost[task] += usd
         right = {s.field: s.outcome is Outcome.correct for s in scores}
         for name, field in run.fields.items():
+            if name in run.custom:  # custom questions have their own section
+                continue
             for c in field.candidates:
                 if c.rejected_reason and c.engine.value in AI_ENGINES:
                     rejected[f"{c.engine.value}: {c.rejected_reason}"] += 1
@@ -281,14 +283,14 @@ def draft_measures(rows: list[Row], schemas: dict[str, DocSchema]) -> dict:
         ]
         values = [
             f
-            for f in (run.fields.values() if drafted else [])
-            if isinstance(f.value, str) and f.value != "UNKNOWN"
+            for name, f in (run.fields.items() if drafted else [])
+            if name not in run.custom and isinstance(f.value, str) and f.value != "UNKNOWN"
         ]
         found["truth_values"] += len(wanted)
         found["truth_values_drafted"] += len(wanted) if drafted else 0
         found["recalled"] += sum(any(_matches(t, v, f.value) for f in values) for t, v in wanted)
         if drafted:
-            found["fields"] += len(run.fields)
+            found["fields"] += len(run.fields) - len(run.custom)
             found["values"] += len(values)
             found["green"] += sum(f.color is Color.green for f in values)
             found["without_evidence"] += sum(
@@ -333,5 +335,61 @@ def drafted_section(rows: list[Row], schemas: dict[str, DocSchema]) -> dict[str,
             *DRAFT_HEADER,
             draft_row("all", every),
             *(draft_row(name, draft_measures(g, schemas)) for name, g in sorted(groups.items())),
+        ]
+    }
+
+
+def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, str]]]) -> dict:
+    """Custom questions scored against their answer field's truth (`asked`: type -> [(question, answer_field)], in the
+    order each run asked them). right: the answer equals the truth, read as the question's type, or both are absent;
+    `with_quote`: answers whose evidence has a line and a quote."""
+    found: dict = defaultdict(int)
+    for truth, run, _ in rows:
+        found["cost"] += run.ai_cost_usd.get("custom_question", 0)
+        found["documents"] += 1
+        for (question, answer_field), name in zip(
+            asked.get(truth.document_type, []), run.custom, strict=False
+        ):
+            result = run.fields.get(name) if not run.error else None
+            value = result.value if result else None
+            score = compare_field(question, truth.fields[answer_field].value, value)
+            found["questions"] += 1
+            found[score.outcome.value] += 1
+            found["right"] += score.outcome in GOOD
+            if value not in (None, [], "UNKNOWN"):
+                found["answered"] += 1
+                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
+            colour = result.color.value if result and result.color else "not read"
+            found[f"colour:{colour}"] += 1
+    return dict(found)
+
+
+def question_row(name: str, m: dict) -> str:
+    q = m.get("questions", 0)
+    colours = " | ".join(str(m.get(f"colour:{c}", 0)) for c in ("green", "yellow", "red", "not read"))
+    return (
+        f"| {name} | {q} | {m.get('answered', 0)} | {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
+        f"| {m.get('correct_absent', 0)} | {m.get('wrong', 0)} | {m.get('invented', 0)} | {m.get('missed', 0)} "
+        f"| {colours} | {m.get('with_quote', 0)} of {m.get('answered', 0)} "
+        f"| ${m.get('cost', 0) / m['documents'] if m.get('documents') else 0:.5f} |"
+    )
+
+
+def questions_section(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, str]]]) -> dict[str, list[str]]:
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        groups[row[0].document_type].append(row)
+    return {
+        "Custom questions": [
+            "- each question is scored against its answer field's truth, read as the question's type; right = the "
+            "same value, or both absent (null or UNKNOWN)",
+            "- every answer is at most yellow (custom questions are not measured); the schema's own fields are scored "
+            "above, unchanged by the questions",
+            "",
+            "| | Questions | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed | Green | Yellow "
+            "| Red | Not read | With line and quote | Question cost per document |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+            question_row("all", question_measures(rows, asked)),
+            *(question_row(name, question_measures(g, asked)) for name, g in sorted(groups.items())),
         ]
     }

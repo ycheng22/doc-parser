@@ -1,6 +1,7 @@
 """One document, start to finish: intake, parse (with OCR where a page needs it), classify, engines, resolver. With
 AI, the column map, text AI and vision are each asked only for what the cheaper engines left open; a document of no
-registered type gets an AI-drafted schema and then the same engines (spec 6.7)."""
+registered type gets an AI-drafted schema and then the same engines; a user's own questions are answered last, by
+text AI alone (spec 6.7)."""
 
 import time
 from decimal import Decimal
@@ -15,6 +16,8 @@ from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.result import FieldResult, PathStep, RunResult, Step
 from docparser.engines.base import NOT_ASKED, EngineRun, not_asked, period_from
 from docparser.engines.column_map import run_column_map
+from docparser.engines.custom import NOT_MEASURED as CUSTOM_NOT_MEASURED
+from docparser.engines.custom import answer_questions
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
 from docparser.engines.text_ai import run_text_ai
@@ -23,7 +26,7 @@ from docparser.intake.inspect import Reason, Rejected, inspect
 from docparser.parsers.base import parse
 from docparser.registry.draft import DRAFT_USD, draft_schema, save_draft
 from docparser.registry.loader import load_registry
-from docparser.registry.model import DocSchema
+from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.escalate import Escalation, escalate
 from docparser.resolve.resolver import finish, resolve
 
@@ -142,6 +145,7 @@ def parse_document(
     ocr: bool = True,
     ai: AIRuntime | None = None,
     registry: dict[str, DocSchema] | None = None,
+    questions: list[FieldSpec] | None = None,
 ) -> RunResult:
     """engines="native" runs the native engine alone; "rules" adds rules; "text" adds the column map and text AI;
     "vision" adds vision crops. `ocr=False` leaves scans and photos unread, for the layer comparison. Without `ai`
@@ -150,7 +154,9 @@ def parse_document(
     a clear rules decision holds every value to at most yellow. A document of no registered type gets a schema drafted
     by AI (with AI only), saved to ~/.docparser/drafts/, and the same engines; a schema that is not from the registry
     (drafted, or approved from a draft) holds every value to at most yellow, and skips vision, whose readings have no
-    line or quote to check."""
+    line or quote to check. `questions` (custom fields, engines/custom.py) are answered after everything else, in a
+    text AI request of their own, so the schema's own fields are the same with and without them; each answer is at
+    most yellow."""
     started = time.perf_counter()
     system = system_name(engines, ocr)
     try:
@@ -202,6 +208,11 @@ def parse_document(
         fields = _with_ai(document, schema, runs, fields, path, ai, vision=engines == "vision")
         if ai is None or ai.notes:
             warnings.append(AI_UNAVAILABLE)
+    custom: dict[str, FieldResult] = {}
+    if questions:
+        on = engines in ("text", "vision")
+        custom = answer_questions(document, schema, questions, ai if on else None, vision=engines == "vision")
+        fields = {**fields, **custom}
     first, reasons = path_step(classification), yellow_reasons(classification)
     if schema.origin == "draft":
         first = PathStep(
@@ -209,7 +220,7 @@ def parse_document(
         )
     if schema.origin != "registry":
         reasons.append(NOT_MEASURED[schema.origin])
-    fields = finish(fields, first, reasons)
+    fields = finish(fields, first, reasons, {name: [CUSTOM_NOT_MEASURED] for name in custom})
     cost, calls, costs = _ai_totals(ai)
     return RunResult(
         run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",
@@ -226,4 +237,5 @@ def parse_document(
         classification=classification,
         draft_notes=notes,
         draft_file=draft_file,
+        custom=list(custom),
     )

@@ -91,3 +91,4 @@ class RunResult(Model):
     draft_file: str | None = (
         None  # its file name in the drafts folder (~/.docparser/drafts/); None when not saved
     )
+    custom: list[str] = []  # the fields that answer a user's own questions (q1, q2...), in the order asked

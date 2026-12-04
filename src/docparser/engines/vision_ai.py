@@ -25,6 +25,7 @@ from docparser.contracts.locations import PageBox
 from docparser.contracts.result import FieldResult
 from docparser.contracts.values import FieldType, normalize
 from docparser.engines.base import NOT_ASKED, EngineRun, not_asked
+from docparser.engines.text_ai import title_of
 from docparser.parsers.ocr import page_image
 from docparser.registry.model import DocSchema, FieldSpec
 
@@ -117,7 +118,7 @@ def vision_request(schema: DocSchema, spec: FieldSpec, png: bytes, model: str) -
         task="vision_ai",
         model=model,
         prompt_version=PROMPT_VERSION,
-        instructions=prompt(name, version).format(title=schema.title.lower()),
+        instructions=prompt(name, version).format(title=title_of(schema)),
         parts=[TextPart(text=ask), ImagePart(media_type="image/png", data=png)],
         output_schema=output_schema(spec),
         max_output_tokens=MAX_OUTPUT_TOKENS["table" if spec.type is FieldType.table else "scalar"],
