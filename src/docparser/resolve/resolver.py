@@ -456,3 +456,35 @@ def _path(
         ai_step(Step.ai_vision, Engine.vision_ai),
         PathStep(step=Step.checks, status=status, detail=detail),
     ]
+
+
+def at_most_yellow(result: FieldResult, reasons: list[str]) -> FieldResult:
+    """Hold one field to at most yellow (spec 6.7: never green without measurement). A green value turns yellow;
+    red stays red. The path ends with a cap step naming every reason, and says whether it lowered the colour."""
+    if not reasons:
+        return result
+    lowered = result.color is Color.green
+    detail = "at most yellow: " + "; ".join(reasons) + (" (was green)" if lowered else "")
+    step = PathStep(step=Step.cap, status="used" if lowered else "skipped", detail=detail)
+    update: dict = {"path": [*result.path, step]}
+    if lowered:
+        update |= {"color": Color.yellow, "reason": Reason.likely}
+    return result.model_copy(update=update)
+
+
+def finish(
+    fields: dict[str, FieldResult],
+    first: PathStep,
+    reasons: list[str],
+    field_reasons: dict[str, list[str]] | None = None,
+) -> dict[str, FieldResult]:
+    """The last step of a run, after every engine: `first` (the classify step) opens every path, and each field is
+    held to at most yellow for the document's `reasons` plus its own `field_reasons`. Applied once at the end, so
+    escalation to AI still sees the uncapped colours and asks no more than it would with the type given."""
+    own = field_reasons or {}
+    return {
+        name: at_most_yellow(
+            result.model_copy(update={"path": [first, *result.path]}), [*reasons, *own.get(name, [])]
+        )
+        for name, result in fields.items()
+    }

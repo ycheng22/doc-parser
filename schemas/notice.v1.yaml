@@ -1,7 +1,7 @@
 id: notice
 version: 1
 title: Notice
-keywords: [notice, balance due, citation, respond by, amount due, reference number, traffic ticket, tax notice]
+keywords: [notice, balance due, citation, respond by, amount due, reference number, traffic ticket, tax notice, this notice, response date]
 fields:
   - name: issuer
     type: text

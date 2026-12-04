@@ -1,7 +1,7 @@
 id: bank_statement
 version: 1
 title: Bank statement
-keywords: [bank statement, account statement, opening balance, closing balance, deposits, withdrawals, statement period]
+keywords: [bank statement, account statement, opening balance, closing balance, deposits, withdrawals, statement period, pos, overdraft, money in, money out, total debits, total credits]
 fields:
   - name: bank
     type: text

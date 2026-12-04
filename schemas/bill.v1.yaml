@@ -1,7 +1,7 @@
 id: bill
 version: 1
 title: Bill or invoice
-keywords: [bill, invoice, amount due, due date, invoice number, autopay, billing]
+keywords: [bill, invoice, amount due, due date, invoice number, autopay, billing, late fee, customer account, pay online]
 fields:
   - name: vendor
     type: text

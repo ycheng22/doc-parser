@@ -1,7 +1,7 @@
 id: pay_stub
 version: 1
 title: Pay stub
-keywords: [earnings statement, pay stub, pay statement, gross pay, net pay, pay period, year to date]
+keywords: [earnings statement, pay stub, pay statement, gross pay, net pay, pay period, year to date, ytd, deductions, federal income tax]
 fields:
   - name: employer
     type: text

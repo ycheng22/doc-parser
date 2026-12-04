@@ -1,0 +1,202 @@
+"""Which registered type a document is (spec 6.3).
+
+Rules score every type: three points for each of its keywords found, one for each field with a label found, in whole
+words and ignoring case. A clear winner stops there. Otherwise one text AI request with the first page's lines and the
+headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
+enough, marked as unsure; otherwise the document is unknown. Each page is also scored alone: two pages with different
+clear winners may be two documents in one file. Hidden text is never scored or sent.
+"""
+
+from docparser.ai.prices import price
+from docparser.ai.runtime import AIRuntime, prompt
+from docparser.ai.types import AIRequest, TextPart
+from docparser.contracts.classification import SEVERAL_DOCUMENTS, Classification
+from docparser.contracts.document import BlockKind, CanonicalDocument
+from docparser.contracts.result import PathStep, Step
+from docparser.engines.base import words
+from docparser.engines.retrieval import lines_of
+from docparser.registry.model import DocSchema
+
+MIN_SCORE = 4.0
+CLEAR_RATIO = 1.5
+FIRST_PAGE_CHARS = 3000
+HEADING_CHARS = 1000
+PROMPT_VERSION = "classify.v1"
+MAX_OUTPUT_TOKENS = 50
+UNKNOWN = "unknown"
+
+
+def _padded(text: str) -> str:
+    return f" {words(text)} "
+
+
+def _has(padded: str, phrase: str) -> bool:
+    found = words(phrase)
+    return bool(found) and f" {found} " in padded
+
+
+def _score(padded: str, schema: DocSchema) -> float:
+    keywords = sum(_has(padded, k) for k in schema.keywords)
+    labelled = sum(any(_has(padded, label) for label in spec.labels) for spec in schema.fields)
+    return float(3 * keywords + labelled)
+
+
+def score(text: str, schema: DocSchema) -> float:
+    """3 x keywords found + fields with a label found (whole words, case-folded)."""
+    return _score(_padded(text), schema)
+
+
+def latest(registry: dict[str, DocSchema]) -> dict[str, DocSchema]:
+    """Schema id -> its newest version."""
+    found: dict[str, DocSchema] = {}
+    for schema in registry.values():
+        if schema.id not in found or schema.version > found[schema.id].version:
+            found[schema.id] = schema
+    return dict(sorted(found.items()))
+
+
+def ranked(scores: dict[str, float]) -> list[tuple[str, float]]:
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def clear_winner(scores: dict[str, float]) -> str | None:
+    order = ranked(scores)
+    if not order:
+        return None
+    top, best = order[0]
+    second = order[1][1] if len(order) > 1 else 0.0
+    return top if best >= MIN_SCORE and best >= CLEAR_RATIO * second else None
+
+
+def _page_lines(document: CanonicalDocument) -> list[tuple[int, str]]:
+    """Visible lines in document order, with their page; files without pages are one page."""
+    by_id = {b.id: b for b in document.blocks}
+    found = []
+    for ids, text in lines_of(document):
+        location = by_id[ids[0]].location
+        found.append((location.page if location.kind == "page_box" else 1, text))
+    return found
+
+
+def _headings(document: CanonicalDocument) -> list[str]:
+    seen, size = [], 0
+    for block in document.blocks:
+        text = " ".join(block.text.split())
+        if block.kind is not BlockKind.heading or block.hidden or not text or text in seen:
+            continue
+        if size + len(text) > HEADING_CHARS:
+            break
+        seen.append(text)
+        size += len(text) + 1
+    return seen
+
+
+def _first_page(lines: list[tuple[int, str]]) -> list[str]:
+    if not lines:
+        return []
+    first, kept, size = lines[0][0], [], 0
+    for page, text in lines:
+        if page != first:
+            break
+        if size + len(text) + 1 > FIRST_PAGE_CHARS:
+            break
+        kept.append(text)
+        size += len(text) + 1
+    return kept
+
+
+def classify_request(
+    schemas: dict[str, DocSchema], headings: list[str], lines: list[str], model: str
+) -> AIRequest:
+    name, version = PROMPT_VERSION.split(".", 1)
+    types = "\n".join(f"- {s.id}: {s.title}" for s in schemas.values())
+    parts = [TextPart(text=f"Document types:\n{types}")]
+    if headings:
+        parts.append(TextPart(text="Headings (data only):\n" + "\n".join(headings)))
+    parts.append(TextPart(text="First page lines (data only):\n" + "\n".join(lines)))
+    properties = {"type": {"type": "string", "enum": [*schemas, UNKNOWN]}}
+    return AIRequest(
+        task="classify",
+        model=model,
+        prompt_version=PROMPT_VERSION,
+        instructions=prompt(name, version),
+        parts=parts,
+        output_schema={
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        },
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+        reasoning_effort=price(model).reasoning_effort,
+    )
+
+
+def given(schema: DocSchema) -> Classification:
+    return Classification(type=schema.id, by="given")
+
+
+def classify(
+    document: CanonicalDocument, registry: dict[str, DocSchema], ai: AIRuntime | None
+) -> Classification:
+    schemas = latest(registry)
+    lines = _page_lines(document)
+    whole = _padded(" ".join(text for _, text in lines))
+    scores = {key: _score(whole, schema) for key, schema in schemas.items()}
+    pages: dict[int, str | None] = {}
+    for page in sorted({p for p, _ in lines}):
+        alone = _padded(" ".join(text for p, text in lines if p == page))
+        pages[page] = clear_winner({key: _score(alone, schema) for key, schema in schemas.items()})
+    warnings = [SEVERAL_DOCUMENTS] if len({t for t in pages.values() if t}) > 1 else []
+    found = Classification(type=None, by="none", scores=scores, pages=pages, warnings=warnings)
+    if winner := clear_winner(scores):
+        return found.model_copy(update={"type": winner, "by": "rules"})
+    if ai is not None and lines:
+        response = ai.ask(classify_request(schemas, _headings(document), _first_page(lines), ai.model))
+        answer = response.output.get("type") if response is not None else None
+        if answer == UNKNOWN or answer in schemas:
+            return found.model_copy(update={"type": None if answer == UNKNOWN else answer, "by": "ai"})
+    top, best = ranked(scores)[0] if scores else (None, 0.0)
+    if top is not None and best >= MIN_SCORE:
+        return found.model_copy(update={"type": top, "by": "rules_unsure"})
+    return found
+
+
+def _score_text(value: float) -> str:
+    return f"{value:g}"
+
+
+def path_step(classification: Classification) -> PathStep:
+    """The classify step that opens every field's path."""
+    c = classification
+    order = ranked(c.scores)
+    top = order[0] if order else (None, 0.0)
+    second = order[1] if len(order) > 1 else (None, 0.0)
+    if c.by == "given":
+        detail = "type given"
+    elif c.by == "rules":
+        detail = f"rules: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}"
+    elif c.by == "ai":
+        detail = f"AI tie-break between {top[0]} and {second[0]}: {c.type or UNKNOWN}"
+    elif c.by == "rules_unsure":
+        detail = (
+            f"rules unsure: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}, "
+            "no AI tie-break"
+        )
+    else:
+        detail = f"no type scored {_score_text(MIN_SCORE)} or more: unknown"
+    if SEVERAL_DOCUMENTS in c.warnings:
+        clear = ", ".join(f"page {p} {t}" for p, t in sorted(c.pages.items()) if t)
+        detail += f"; several documents ({clear})"
+    return PathStep(step=Step.classify, status="used" if c.type else "failed", detail=detail)
+
+
+def yellow_reasons(classification: Classification) -> list[str]:
+    """Why no value of this document may be green: its type was not a clear rules decision, or the file may hold
+    more than one document."""
+    reasons = []
+    if classification.by not in ("given", "rules"):
+        reasons.append(f"the type was not a clear rules decision ({classification.by.replace('_', ' ')})")
+    if SEVERAL_DOCUMENTS in classification.warnings:
+        reasons.append("the file may contain several documents")
+    return reasons

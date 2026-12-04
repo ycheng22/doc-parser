@@ -6,6 +6,7 @@ from typing import Literal
 
 from docparser.contracts.base import Model
 from docparser.contracts.candidate import Candidate, Evidence
+from docparser.contracts.classification import Classification
 from docparser.contracts.values import FieldType, Value
 
 
@@ -26,6 +27,7 @@ class Reason(StrEnum):
 
 
 class Step(StrEnum):
+    classify = "classify"  # first in every path: how the document's type was chosen
     native = "native"
     ocr = "ocr"
     rules = "rules"
@@ -33,6 +35,7 @@ class Step(StrEnum):
     ai_text = "ai_text"
     ai_vision = "ai_vision"
     checks = "checks"
+    cap = "cap"  # last, only when something holds the field to at most yellow: says why
 
 
 class PathStep(Model):
@@ -83,3 +86,4 @@ class RunResult(Model):
     warnings: list[str] = []  # from parsing, such as hidden_content or needs_ocr:2
     ai_calls: dict[str, int] = {}  # AI engine task -> requests made for this document, replayed or paid
     ai_cost_usd: dict[str, Decimal] = {}  # AI engine task -> what its answers cost at list prices
+    classification: Classification | None = None

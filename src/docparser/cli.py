@@ -66,18 +66,23 @@ def evaluate(
     provider: str = "replay",
     model: str = "gpt-6-luna",
     yes: bool = False,
+    classify: bool = typer.Option(
+        False, "--classify", help="Classify each document instead of giving its type"
+    ),
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
     confirmed since the baseline shows no doubt. AI systems replay recorded answers; --provider openai pays for new
-    ones, after printing the most it could cost. --only-files FILE keeps the corpus files listed in FILE."""
+    ones, after printing the most it could cost. --only-files FILE keeps the corpus files listed in FILE.
+    --classify runs without the truth's type (text and vision systems break ties with AI) and scores with the truth's
+    schema: every field of a misclassified document counts as missed."""
     from random import Random
 
     from docparser.contracts.result import RunResult
     from docparser.evaluation.compare import score_run
     from docparser.evaluation.oracle import oracle
     from docparser.evaluation.report import write_report
-    from docparser.evaluation.trust import ai_sections, trust_sections
+    from docparser.evaluation.trust import ai_sections, classifier_section, trust_sections
     from docparser.generator.corpus import read_manifest
     from docparser.pipeline import parse_document
 
@@ -87,6 +92,8 @@ def evaluate(
         raise typer.BadParameter("split is dev, calibration or test")
     if system == "baseline" and results is None:
         raise typer.BadParameter("--system baseline needs --results")
+    if classify and system in {"oracle", "baseline"}:
+        raise typer.BadParameter("--classify needs a system that parses documents")
     registry, rng, rows = load_registry(), Random(0), []
     truths = [t for t in read_manifest(corpus) if t.split == split]
     if only_in is not None:  # the documents another run measured, such as the AI baseline
@@ -111,8 +118,15 @@ def evaluate(
         else:
             engines = {"native": "native", "text": "text", "vision": "vision"}.get(system, "rules")
             run = parse_document(
-                corpus / truth.file, schema, engines=engines, ocr=system in {"ocr", "text", "vision"}, ai=ai
+                corpus / truth.file,
+                None if classify else schema,
+                engines=engines,
+                ocr=system in {"ocr", "text", "vision"},
+                ai=ai,
+                registry=registry,
             )
+            if classify and not run.error and run.document_type != truth.document_type:
+                run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
         rows.append((truth, run, score_run(schema, truth, run)))
     header = {
         "system": system,
@@ -124,7 +138,11 @@ def evaluate(
         header |= {"provider": provider, "model": model, "ai_calls": str(ai.calls)}
     if system == "oracle":
         header["error_rate"] = str(error_rate)
+    if classify:
+        header["classify"] = "yes, the truth's type not given"
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
+    if classify:
+        sections |= classifier_section(rows)
     if ai is not None:
         sections |= ai_sections(rows)
     typer.echo(write_report(rows, out, header, sections).as_posix())
@@ -155,18 +173,19 @@ def _runtime(system: str, provider: str, model: str, documents: int, yes: bool):
 @app.command()
 def run(
     file: Path,
-    type: str = typer.Option(..., "--type", help="Schema id, such as pay_stub"),
+    type: str | None = typer.Option(None, "--type", help="Schema id, such as pay_stub; without it, classify"),
     engines: str = "rules",
     ocr: bool = typer.Option(True, "--ocr/--no-ocr", help="Read scans and photos with OCR"),
     ai: str | None = typer.Option(None, "--ai", help="text or vision: add the AI engines"),
     provider: str = "replay",
     model: str = "gpt-6-luna",
 ) -> None:
-    """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used."""
+    """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used.
+    Without --type the document is classified first (with --ai, an AI tie-break where the rules are not clear)."""
     from docparser.pipeline import parse_document
 
     registry = load_registry()
-    if f"{type}.v1" not in registry:
+    if type is not None and f"{type}.v1" not in registry:
         raise typer.BadParameter(f"unknown type '{type}'")
     if engines not in {"native", "rules"}:
         raise typer.BadParameter("engines is native or rules")
@@ -174,10 +193,21 @@ def run(
         raise typer.BadParameter("--ai is text or vision")
     runtime = _runtime(ai, provider, model, 1, True) if ai else None
     result = parse_document(
-        file, registry[f"{type}.v1"], engines=ai or engines, ocr=ocr or ai is not None, ai=runtime
+        file,
+        registry[f"{type}.v1"] if type else None,
+        engines=ai or engines,
+        ocr=ocr or ai is not None,
+        ai=runtime,
+        registry=registry,
     )
     if result.cost_usd:
         typer.echo(f"AI cost ${result.cost_usd:.5f}")
+    if (c := result.classification) is not None and c.by != "given":
+        from docparser.classify.classifier import path_step, ranked
+
+        top = ", ".join(f"{name} {value:g}" for name, value in ranked(c.scores)[:3])
+        typer.echo(f"type: {c.type or 'unknown'} (by {c.by}; scores {top})")
+        typer.echo(f"  {path_step(c).detail}")
     if result.error:
         typer.echo(f"rejected: {result.error}", err=True)
         raise typer.Exit(1)
