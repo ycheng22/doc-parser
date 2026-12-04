@@ -122,7 +122,7 @@ def loans(h: Household, count: int) -> list[DocData]:
             special.append((_page(rng, pages), "prepayment_penalty", text))
         if variable != "UNKNOWN":
             text = rng.choice(VARIABLE_YES if variable == "YES" else VARIABLE_NO).format(
-                m=rng.choice([6, 12]), c=rng.choice([12, 18, 21])
+                m=rng.choice([6, 12]), c=rng.choice([c for c in (12, 18, 21, 25, 30) if c > apr])
             )
             special.append((_page(rng, pages), "variable_rate", text))
             if variable == "YES" and rng.random() < 0.5:

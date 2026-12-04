@@ -116,6 +116,8 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "term_months": (["Repayment period in months"], ["Months to repay"]),
         "monthly_payment": (["Installment"], ["You pay each month"]),
         "first_payment_date": (["Initial installment due"], ["Start of repayments"]),
+        "prepayment_penalty": (["Paying ahead"], ["Settling early"]),
+        "variable_rate": (["Changing interest"], ["Rate reset"]),
     },
     "lease": {
         "landlord": (["Owner of the premises"], ["Housing provider"]),
@@ -126,6 +128,7 @@ HELD_OUT: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "start_date": (["Possession begins"], ["Lease commences"]),
         "end_date": (["Possession ends"], ["Lease expires"]),
         "notice_days": (["Days to give notice"], ["Advance notice required (days)"]),
+        "rent_can_rise": (["Higher rent"], ["Raising the charge"]),
     },
 }
 

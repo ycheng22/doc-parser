@@ -76,12 +76,13 @@ RISE_NO = [
 RENEWAL = "Renewal. This lease may be renewed for a further term only by a written agreement signed by Landlord and Tenant before the end date. The terms of the renewal will be set out in that agreement."
 
 
-def lease_dates(rng, start: date) -> date:
+def lease_dates(rng, start: date) -> tuple[date, int]:
+    """The end date and the term in months."""
     months = rng.choice([12, 12, 12, 18, 24])
     month = start.month - 1 + months
     year, month = start.year + month // 12, month % 12 + 1
     day = min(start.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day) - timedelta(days=1)
+    return date(year, month, day) - timedelta(days=1), months
 
 
 def leases(h: Household, count: int) -> list[DocData]:
@@ -91,14 +92,16 @@ def leases(h: Household, count: int) -> list[DocData]:
         pages = rng.choice([3, 4, 5, 6, 8, 9, 10, 10])
         answer = rng.choice(["YES", "NO", "NO", "UNKNOWN", "UNKNOWN"])
         start = date(h.start.year + 1, rng.randint(1, 12), rng.randint(1, 28))
-        end = lease_dates(rng, start)
+        end, months = lease_dates(rng, start)
         rent = rng.randint(65, 320) * 10
-        deposit = round(rent * rng.choice([0.5, 1.5, 2, 1.5, 2, 0.75, 1.25, 1]))
+        deposit = round(rent * rng.choice([0.5, 1.5, 2, 1.5, 2, 0.75, 1.25]))
         special: list[tuple[int, str, str]] = []
         if answer != "UNKNOWN":
             late = pages >= 8 and rng.random() < 0.7
             page = rng.randint(5, pages - 1) if late else rng.randrange(pages)
-            text = rng.choice(RISE_YES if answer == "YES" else RISE_NO).format(
+            # An anniversary of the start date must fall inside the term, so a 12-month lease never uses that wording.
+            yes = RISE_YES if months > 12 else RISE_YES[1:]
+            text = rng.choice(yes if answer == "YES" else RISE_NO).format(
                 p=rng.choice([3, 4, 5]), n=rng.choice([30, 60, 90])
             )
             special.append((page, "rent_can_rise", text))

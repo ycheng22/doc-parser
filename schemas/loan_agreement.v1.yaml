@@ -37,10 +37,12 @@ fields:
     labels: [First payment due, First payment date, Payments begin]
   - name: prepayment_penalty
     type: yes_no
+    labels: [Prepayment, Prepayment fee, Early payoff]
     question: Is there a penalty or fee for paying the loan off early? NO if the loan may be prepaid without a fee. UNKNOWN if the agreement does not say.
     semantic: true
   - name: variable_rate
     type: yes_no
+    labels: [Variable rate, Rate adjustment, Adjustable rate, Fixed rate]
     question: Can the interest rate change after the loan is made for a reason other than missed payments? NO if the rate is fixed or may change only after missed payments. UNKNOWN if the agreement does not say.
     semantic: true
 checks:

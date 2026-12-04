@@ -39,6 +39,7 @@ fields:
     labels: [Notice period (days), Days of notice, Notice to vacate (days)]
   - name: rent_can_rise
     type: yes_no
+    labels: [Rent increase, Escalation, Adjustment of rent, Fixed rent, Rent for the term]
     question: Can the rent go up before the lease ends? UNKNOWN if the lease does not say.
     semantic: true
 checks:
