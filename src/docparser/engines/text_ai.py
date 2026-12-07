@@ -99,6 +99,17 @@ def text_request(
     )
 
 
+def quote_of(answer: dict) -> str | None:
+    """The answer's quote, without the cited line's own label ("L7: ...") when the model copied it from the request:
+    the label is not document text."""
+    quote, alias = answer.get("quote"), answer.get("line")
+    if not isinstance(quote, str):
+        return None
+    if isinstance(alias, str) and alias and quote.lstrip().startswith(f"{alias}:"):
+        return quote.lstrip()[len(alias) + 1 :].strip()
+    return quote
+
+
 def check_answer(
     spec: FieldSpec, answer: dict, sent: dict[str, Line]
 ) -> tuple[str | None, str | None, Line | None]:
@@ -112,6 +123,7 @@ def check_answer(
         return value, None, line
     if line is None:
         return value or raw, NOT_GIVEN, None
+    quote = quote_of(answer)
     if not isinstance(quote, str) or not quote.strip() or _collapse(quote) not in _collapse(line.text):
         return value or raw, NOT_IN_LINE, line
     if spec.type is not FieldType.yes_no and (value is None or not _holds(spec.type, value, [quote])):
@@ -155,7 +167,7 @@ def run_text_ai(
                 f"text_ai: {spec.name} not found among {len(lines)} lines sent ({searched} searched)"
             )
             continue
-        quote = answer.get("quote") if isinstance(answer.get("quote"), str) else None
+        quote = quote_of(answer)
         made.append(
             Candidate(
                 field=spec.name,

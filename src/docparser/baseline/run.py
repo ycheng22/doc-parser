@@ -7,6 +7,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import docx
+from docx.table import Table as DocxTable
 from openpyxl import load_workbook
 
 from docparser.ai.prices import actual_usd, price
@@ -20,6 +22,7 @@ from docparser.registry.model import DocSchema, FieldSpec
 PROMPT_VERSION = "baseline.v1"
 PROMPTS = Path(__file__).parents[3] / "prompts"
 MAX_OUTPUT_TOKENS = 12000  # long statements need room for 150 rows
+TEXT_FILES = {".html", ".md", ".json", ".xml"}  # sent as the file's own text, markup included
 Period = tuple[date, date] | None
 
 
@@ -71,10 +74,26 @@ def _cells_as_text(file: Path) -> str:
     return "\n".join(lines)
 
 
+def _docx_text(file: Path) -> str:
+    """Paragraphs and table rows in document order, as a plain text extraction gives them."""
+    lines = []
+    for item in docx.Document(str(file)).iter_inner_content():
+        if isinstance(item, DocxTable):
+            lines.extend(" | ".join(cell.text.strip() for cell in row.cells) for row in item.rows)
+        elif item.text.strip():
+            lines.append(item.text.strip())
+    return "\n".join(lines)
+
+
 def baseline_request(file: Path, schema: DocSchema, model: str, sample: int = 0) -> AIRequest:
     parts: list[TextPart | ImagePart] = []
-    if file.suffix.lower() in {".csv", ".xlsx"}:
+    suffix = file.suffix.lower()
+    if suffix in {".csv", ".xlsx"}:
         parts.append(TextPart(text=f"Document cells:\n{_cells_as_text(file)}"))
+    elif suffix in TEXT_FILES:
+        parts.append(TextPart(text=f"Document file:\n{file.read_text(encoding='utf-8')}"))
+    elif suffix == ".docx":
+        parts.append(TextPart(text=f"Document text:\n{_docx_text(file)}"))
     else:
         for image in page_images(file):
             buffer = io.BytesIO()

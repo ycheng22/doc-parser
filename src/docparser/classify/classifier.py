@@ -4,12 +4,17 @@ Rules score every type: three points for each of its keywords found, one for eac
 words and ignoring case, and three for its structure: a file that is the rows of one of the type's tables (a header
 naming every column) and nothing the type's labels do not explain, such as a transaction export. A clear winner stops
 there. A winner is clear only when it also explains the document: at least half of its labelled fields found, and two
-of its keywords or its structure. A document that shares only common words with a type (Date, Total, Due date) is
-not a clear decision, so an unregistered type is not taken for a similar registered one without the tie-break.
+of its keywords, or its structure, or no line outside its tables that looks like another document's field (a caption
+and a date, amount or identifier on a line holding none of its labels or keywords, such as a bill's "Bill number
+INV-127896" read against the receipt schema). A document that shares only common words with a type (Date, Total, Due
+date) and shows fields of its own is not a clear decision, so an unregistered type is not taken for a similar
+registered one without the tie-break.
 Otherwise one text AI request with the first page's lines and the headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
 enough, marked as unsure; otherwise the document is unknown. Each page is also scored alone: two pages with different
 clear winners may be two documents in one file. Hidden text is never scored or sent.
 """
+
+import re
 
 from docparser.ai.prices import price
 from docparser.ai.runtime import AIRuntime, prompt
@@ -17,7 +22,7 @@ from docparser.ai.types import AIRequest, TextPart
 from docparser.contracts.classification import SEVERAL_DOCUMENTS, Classification
 from docparser.contracts.document import BlockKind, CanonicalDocument
 from docparser.contracts.result import PathStep, Step
-from docparser.contracts.values import FieldType
+from docparser.contracts.values import FieldType, normalize
 from docparser.engines.base import column_role, words
 from docparser.engines.retrieval import lines_of
 from docparser.registry.model import DocSchema
@@ -91,22 +96,70 @@ def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
     return False
 
 
-def evidence(text: str, schema: DocSchema, structured: bool) -> dict[str, int]:
+CAPTION_VALUE = re.compile(r"^([a-z][a-z'&/.-]*(?: [a-z][a-z'&/.-]*){0,3})\s*[:#]?\s+(\S.*)$", re.IGNORECASE)
+IDENTIFIER = re.compile(r"^[#*]*[a-z]{0,4}[-#]?\d[\d-]{2,}[a-z]?$", re.IGNORECASE)
+
+
+def _is_value(text: str) -> bool:
+    text = text.strip().strip("*").strip()
+    if not text:
+        return False
+    found = normalize(FieldType.money, text) or normalize(FieldType.date, text)
+    return bool(found or IDENTIFIER.match(text.split()[0]))
+
+
+def unexplained(document: CanonicalDocument, schema: DocSchema) -> int:
+    """Lines outside the schema's tables (a table any of whose headers names one of its columns) that look like a
+    caption and a value (a date, an amount or an identifier: "Bill number INV-127896", "Pay by 10/15/25") and hold
+    none of the schema's labels or keywords: fields of some other kind of document."""
+    by_id = {b.id: b for b in document.blocks}
+    columns = [f.columns for f in schema.fields if f.type is FieldType.table and f.columns]
+    inside: set[str] = set()
+    for table in document.tables:
+        header = [by_id[h].text for h in table.header if h in by_id]
+        if any(any(column_role(h, c) for h in header for c in cols) for cols in columns):
+            inside |= set(table.header) | {i for row in table.rows for i in row if i}
+    known = [
+        words(x)
+        for f in schema.fields
+        for x in [*f.labels, *(lab for c in f.columns for lab in [*c.labels, *c.out_labels, *c.in_labels])]
+    ]
+    known += [words(k) for k in schema.keywords]
+    count = 0
+    for ids, text in lines_of(document):
+        if set(ids) <= inside or not (match := CAPTION_VALUE.match(text.strip())) or not _is_value(match[2]):
+            continue
+        line = f" {words(text)} "
+        count += not any(k and f" {k} " in line for k in known)
+    return count
+
+
+def evidence(
+    text: str, schema: DocSchema, structured: bool, document: CanonicalDocument | None = None
+) -> dict[str, int]:
     """How much of a type the text shows: keywords found, labelled fields found (a table also by its structure), of
-    how many, and whether its structure was found."""
+    how many, whether its structure was found, and (with the document) lines it does not explain."""
     padded = _padded(text)
     found, labelled = fields_found(padded, schema, table_found=structured)
-    return {
+    shown = {
         "keywords": sum(_has(padded, k) for k in schema.keywords),
         "fields_found": found,
         "fields": labelled,
         "structure": int(structured),
     }
+    if document is not None:
+        shown["unexplained"] = unexplained(document, schema)
+    return shown
 
 
 def explains(found: dict[str, int]) -> bool:
-    """The coverage a clear rules decision needs: half the labelled fields, and two keywords or the structure."""
-    distinctive = found.get("keywords", 0) >= MIN_KEYWORDS or found.get("structure", 0) > 0
+    """The coverage a clear rules decision needs: half the labelled fields, and two keywords, or the structure, or no
+    caption-and-value line the type does not explain."""
+    distinctive = (
+        found.get("keywords", 0) >= MIN_KEYWORDS
+        or found.get("structure", 0) > 0
+        or found.get("unexplained", 1) == 0
+    )
     return distinctive and found.get("fields_found", 0) >= MIN_COVERAGE * found.get("fields", 0)
 
 
@@ -217,7 +270,7 @@ def classify(
         pages[page] = clear_winner({key: _score(alone, schema) for key, schema in schemas.items()})
     warnings = [SEVERAL_DOCUMENTS] if len({t for t in pages.values() if t}) > 1 else []
     top = ranked(scores)[0][0] if scores else None
-    shown = evidence(text, schemas[top], structured[top]) if top else {}
+    shown = evidence(text, schemas[top], structured[top], document) if top else {}
     found = Classification(
         type=None, by="none", scores=scores, pages=pages, warnings=warnings, evidence=shown
     )
@@ -239,12 +292,13 @@ def _score_text(value: float) -> str:
 
 
 def _shown(found: dict[str, int]) -> str:
-    """'2 keywords, 5 of 7 labelled fields' (and ', structure')."""
+    """'2 keywords, 5 of 7 labelled fields' (and ', structure', ', nothing unexplained')."""
     if not found:
         return ""
     k, have, of = found.get("keywords", 0), found.get("fields_found", 0), found.get("fields", 0)
     text = f"{k} keyword{'' if k == 1 else 's'}, {have} of {of} labelled fields"
-    return text + (", structure" if found.get("structure") else "")
+    text += ", structure" if found.get("structure") else ""
+    return text + (", nothing unexplained" if found.get("unexplained", 1) == 0 else "")
 
 
 def path_step(classification: Classification) -> PathStep:
