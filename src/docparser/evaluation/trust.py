@@ -342,20 +342,24 @@ def drafted_section(rows: list[Row], schemas: dict[str, DocSchema]) -> dict[str,
 def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, str]]]) -> dict:
     """Custom questions scored against their answer field's truth (`asked`: type -> [(question, answer_field)], in the
     order each run asked them). right: the answer equals the truth, read as the question's type, or both are absent;
-    `with_quote`: answers whose evidence has a line and a quote."""
+    `with_quote`: answers whose evidence has a line and a quote. A question the run never answered (the document
+    was rejected, misclassified or got no usable draft, so it has no answer field) counts as missed, even when the
+    truth is absent: no answer was given."""
     found: dict = defaultdict(int)
     for truth, run, _ in rows:
         found["cost"] += run.ai_cost_usd.get("custom_question", 0)
         found["documents"] += 1
-        for (question, answer_field), name in zip(
-            asked.get(truth.document_type, []), run.custom, strict=False
-        ):
-            result = run.fields.get(name) if not run.error else None
+        for k, (question, answer_field) in enumerate(asked.get(truth.document_type, [])):
+            name = run.custom[k] if k < len(run.custom) else None
+            result = run.fields.get(name) if name and not run.error else None
             value = result.value if result else None
-            score = compare_field(question, truth.fields[answer_field].value, value)
             found["questions"] += 1
-            found[score.outcome.value] += 1
-            found["right"] += score.outcome in GOOD
+            if result is None:
+                outcome = Outcome.missed
+            else:
+                outcome = compare_field(question, truth.fields[answer_field].value, value).outcome
+            found[outcome.value] += 1
+            found["right"] += outcome in GOOD
             if value not in (None, [], "UNKNOWN"):
                 found["answered"] += 1
                 found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
