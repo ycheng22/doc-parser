@@ -38,6 +38,7 @@ EXCLUDED = re.compile(
 )
 TOTAL = re.compile(r"\b(total|subtotal)\b", re.I)
 CARRIED = re.compile(r"\b(balance forward|carried forward|brought forward)\b", re.I)
+AMOUNT = re.compile(r"(?<![\w.])[($-]*\$?\d[\d,]*\.\d\d\)?-?(?![\w.])")  # a printed amount, such as $4,200.00
 
 
 @dataclass
@@ -172,11 +173,12 @@ def _roles(field: FieldSpec, header: list[Block]) -> dict[int, tuple[str, str]]:
 
 def _direction(heading: str, field: FieldSpec) -> str | None:
     """'out' or 'in' when the heading names only one direction of the table's money column, in the schema's own
-    out and in labels, so a type's own wording decides ("Available credit" is no direction on a card statement)."""
+    out and in labels, so a type's own wording decides ("Available credit" is no direction on a card statement). A
+    heading line that carries an amount ("Total credits $1,250.00") is a summary, never a direction."""
     money = next((c for c in field.columns if c.type is FieldType.money), None)
     if money is None:
         return None
-    text = " ".join(f" {words(part)} " for part in heading.split(" | "))
+    text = " ".join(f" {words(part)} " for part in heading.split(" | ") if not AMOUNT.search(part))
 
     def named(labels: list[str]) -> bool:
         return any(f" {words(label)} " in text for label in labels)
