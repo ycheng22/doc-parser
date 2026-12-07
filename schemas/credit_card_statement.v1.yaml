@@ -1,7 +1,7 @@
 id: credit_card_statement
 version: 1
 title: Credit card statement
-keywords: [credit card, card statement, minimum payment, payment due date, new balance, purchase apr, credit limit, available credit, payments and credits, purchases, interest charge, card ending in]
+keywords: [credit card, card statement, minimum payment, payment due date, new balance, purchase apr, credit limit, available credit, payments and credits, purchases and fees, interest charge, card ending in]
 fields:
   - name: issuer
     type: text

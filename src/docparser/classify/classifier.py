@@ -1,7 +1,9 @@
 """Which registered type a document is (spec 6.3).
 
 Rules score every type: three points for each of its keywords found, one for each field with a label found, in whole
-words and ignoring case. A clear winner stops there. Otherwise one text AI request with the first page's lines and the
+words and ignoring case, and three for its structure: a file that is the rows of one of the type's tables (a header
+naming every column) and nothing the type's labels do not explain, such as a transaction export. A clear winner stops
+there. Otherwise one text AI request with the first page's lines and the
 headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
 enough, marked as unsure; otherwise the document is unknown. Each page is also scored alone: two pages with different
 clear winners may be two documents in one file. Hidden text is never scored or sent.
@@ -13,7 +15,8 @@ from docparser.ai.types import AIRequest, TextPart
 from docparser.contracts.classification import SEVERAL_DOCUMENTS, Classification
 from docparser.contracts.document import BlockKind, CanonicalDocument
 from docparser.contracts.result import PathStep, Step
-from docparser.engines.base import words
+from docparser.contracts.values import FieldType
+from docparser.engines.base import column_role, words
 from docparser.engines.retrieval import lines_of
 from docparser.registry.model import DocSchema
 
@@ -24,6 +27,8 @@ HEADING_CHARS = 1000
 PROMPT_VERSION = "classify.v1"
 MAX_OUTPUT_TOKENS = 50
 UNKNOWN = "unknown"
+STRUCTURE_POINTS = 3.0
+MIN_COVERAGE = 0.5  # share of a type's labelled fields a file must show
 
 
 def _padded(text: str) -> str:
@@ -44,6 +49,43 @@ def _score(padded: str, schema: DocSchema) -> float:
 def score(text: str, schema: DocSchema) -> float:
     """3 x keywords found + fields with a label found (whole words, case-folded)."""
     return _score(_padded(text), schema)
+
+
+def fields_found(padded: str, schema: DocSchema, table_found: bool = False) -> tuple[int, int]:
+    """Labelled fields with a label found (a table also when its columns head a table of the file), of how many."""
+    labelled = [f for f in schema.fields if f.labels]
+    found = sum(
+        any(_has(padded, label) for label in f.labels) or (table_found and f.type is FieldType.table)
+        for f in labelled
+    )
+    return found, len(labelled)
+
+
+def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
+    """The file is the rows of one of the schema's tables and its fields, nothing else: a table whose header names
+    every column of a table field, every visible line outside that table starting with one of the schema's labels
+    ("Account 2132", "Period start 2026-12-11"), and at least half of the schema's labelled fields shown (so a bank
+    statement's schema, whose balances an export never prints, does not claim an export's rows)."""
+    tables = [f for f in schema.fields if f.type is FieldType.table and f.columns]
+    if not tables or not document.tables:
+        return False
+    by_id = {b.id: b for b in document.blocks}
+    labels = [words(label) for f in schema.fields for label in f.labels if words(label)]
+    lines = lines_of(document)
+    found, labelled = fields_found(_padded(" ".join(text for _, text in lines)), schema, table_found=True)
+    if found < MIN_COVERAGE * labelled:
+        return False
+    for table in document.tables:
+        header = [by_id[h].text for h in table.header if h in by_id]
+        if not any(all(any(column_role(h, c) for h in header) for c in f.columns) for f in tables):
+            continue
+        inside = set(table.header) | {i for row in table.rows for i in row if i}
+        if all(
+            set(ids) <= inside or any(f" {words(text)} ".startswith(f" {label} ") for label in labels)
+            for ids, text in lines
+        ):
+            return True
+    return False
 
 
 def latest(registry: dict[str, DocSchema]) -> dict[str, DocSchema]:
@@ -142,7 +184,10 @@ def classify(
     schemas = latest(registry)
     lines = _page_lines(document)
     whole = _padded(" ".join(text for _, text in lines))
-    scores = {key: _score(whole, schema) for key, schema in schemas.items()}
+    scores = {
+        key: _score(whole, schema) + STRUCTURE_POINTS * structure(document, schema)
+        for key, schema in schemas.items()
+    }
     pages: dict[int, str | None] = {}
     for page in sorted({p for p, _ in lines}):
         alone = _padded(" ".join(text for p, text in lines if p == page))
