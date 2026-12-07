@@ -257,17 +257,26 @@ def _matches(truth_type: FieldType, truth_value: str, found: str) -> bool:
     return normalize(truth_type, found) == truth_value
 
 
-def draft_measures(rows: list[Row], schemas: dict[str, DocSchema]) -> dict:
+def draft_measures(
+    rows: list[Row], schemas: dict[str, DocSchema], held_out: str | set[str] | None = None
+) -> dict:
     """For documents run with --classify (and usually --hold-out): how often the type was unknown, whether a schema
     was drafted, and how much of the truth the drafted fields found.
+
+    `held_out_green`: green values, under any schema (drafted or a registered type it was taken for), on documents
+    whose true type was held out of the registry. It must be 0: nothing about an unregistered type is measured.
 
     value recall: of the truth's scalar values (not tables, not yes/no, present), the share equal, canonical by the
     truth's type, to the value of some drafted field. Yes/no is left out: any drafted YES would match any true YES.
     Every drafted value must have evidence (blocks and a quote); `without_evidence` counts those that do not."""
+    held = {held_out} if isinstance(held_out, str) else set(held_out or ())
     found: dict = defaultdict(int)
     for truth, run, _ in rows:
         found["documents"] += 1
         found["cost"] += run.cost_usd
+        if truth.document_type in held:
+            found["held_out_documents"] += 1
+            found["held_out_green"] += sum(f.color is Color.green for f in run.fields.values())
         found["draft_cost"] += run.ai_cost_usd.get("schema_draft", 0)
         unknown = run.classification is not None and run.classification.type is None
         drafted = run.schema_id.startswith("draft_")
@@ -306,7 +315,8 @@ def draft_row(name: str, m: dict) -> str:
         f"| {name} | {documents} | {m.get('unknown', 0)} ({_share(m.get('unknown', 0), documents)}) "
         f"| {drafted} | {_share(m.get('recalled', 0), m.get('truth_values', 0))} "
         f"| {_share(m.get('recalled', 0), m.get('truth_values_drafted', 0))} | {m.get('without_evidence', 0)} "
-        f"| {m.get('green', 0)} | {m.get('fields', 0) / drafted if drafted else 0:.1f} "
+        f"| {m.get('green', 0)} | {m.get('held_out_green', 0) if m.get('held_out_documents') else '-'} "
+        f"| {m.get('fields', 0) / drafted if drafted else 0:.1f} "
         f"| {m.get('values', 0) / drafted if drafted else 0:.1f} "
         f"| ${m.get('cost', 0) / documents if documents else 0:.5f} |"
     )
@@ -314,27 +324,30 @@ def draft_row(name: str, m: dict) -> str:
 
 DRAFT_HEADER = [
     "| | Documents | Said unknown | Drafted | Value recall (all) | Value recall (drafted) | Values without evidence "
-    "| Green | Fields per draft | Values per draft | Cost per document |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Green | Green on held-out documents, any schema | Fields per draft | Values per draft | Cost per document |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
 ]
 
 
-def drafted_section(rows: list[Row], schemas: dict[str, DocSchema]) -> dict[str, list[str]]:
+def drafted_section(
+    rows: list[Row], schemas: dict[str, DocSchema], held_out: str | None = None
+) -> dict[str, list[str]]:
     groups: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
         groups[row[0].document_type].append(row)
-    every = draft_measures(rows, schemas)
+    every = draft_measures(rows, schemas, held_out)
     return {
         "Unknown documents and drafted schemas": [
             "- value recall: the share of the truth's scalar values (not tables or yes/no) equal to the value of "
             "some drafted field, canonical by the truth's type; 'all' counts every document, 'drafted' only those "
-            "that got a draft",
+            "that got a draft; 'green on held-out documents' counts green values under any schema on documents "
+            "of the held-out type (it must be 0)",
             f"- no usable draft: {every.get('no_draft', 0)}; schema draft calls cost "
             f"${every.get('draft_cost', 0):.5f}",
             "",
             *DRAFT_HEADER,
             draft_row("all", every),
-            *(draft_row(name, draft_measures(g, schemas)) for name, g in sorted(groups.items())),
+            *(draft_row(name, draft_measures(g, schemas, held_out)) for name, g in sorted(groups.items())),
         ]
     }
 

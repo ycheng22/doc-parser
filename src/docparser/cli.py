@@ -199,7 +199,7 @@ def evaluate(
     if classify:
         sections |= classifier_section(rows)
     if classify and ai is not None:
-        sections |= drafted_section(rows, registry)
+        sections |= drafted_section(rows, registry, hold_out)
     if asked:
         sections |= questions_section(rows, asked)
     if ai is not None:

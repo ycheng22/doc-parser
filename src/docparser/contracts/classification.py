@@ -13,6 +13,8 @@ class Classification(Model):
     scores: dict[str, float] = {}  # every registered type
     pages: dict[int, str | None] = {}  # clear rules winner per page with text, None when no type is clear
     warnings: list[str] = []  # SEVERAL_DOCUMENTS
+    # what the top-scoring type showed: keywords, fields_found of fields (labelled), structure (0/1)
+    evidence: dict[str, int] = {}
 
     @property
     def clear(self) -> bool:

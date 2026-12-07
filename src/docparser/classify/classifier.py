@@ -3,8 +3,10 @@
 Rules score every type: three points for each of its keywords found, one for each field with a label found, in whole
 words and ignoring case, and three for its structure: a file that is the rows of one of the type's tables (a header
 naming every column) and nothing the type's labels do not explain, such as a transaction export. A clear winner stops
-there. Otherwise one text AI request with the first page's lines and the
-headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
+there. A winner is clear only when it also explains the document: at least half of its labelled fields found, and two
+of its keywords or its structure. A document that shares only common words with a type (Date, Total, Due date) is
+not a clear decision, so an unregistered type is not taken for a similar registered one without the tie-break.
+Otherwise one text AI request with the first page's lines and the headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
 enough, marked as unsure; otherwise the document is unknown. Each page is also scored alone: two pages with different
 clear winners may be two documents in one file. Hidden text is never scored or sent.
 """
@@ -28,7 +30,8 @@ PROMPT_VERSION = "classify.v1"
 MAX_OUTPUT_TOKENS = 50
 UNKNOWN = "unknown"
 STRUCTURE_POINTS = 3.0
-MIN_COVERAGE = 0.5  # share of a type's labelled fields a file must show
+MIN_COVERAGE = 0.5  # share of a type's labelled fields a file must show (for its structure, or a clear win)
+MIN_KEYWORDS = 2  # keywords a clear winner must show, unless its structure was found
 
 
 def _padded(text: str) -> str:
@@ -86,6 +89,25 @@ def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
         ):
             return True
     return False
+
+
+def evidence(text: str, schema: DocSchema, structured: bool) -> dict[str, int]:
+    """How much of a type the text shows: keywords found, labelled fields found (a table also by its structure), of
+    how many, and whether its structure was found."""
+    padded = _padded(text)
+    found, labelled = fields_found(padded, schema, table_found=structured)
+    return {
+        "keywords": sum(_has(padded, k) for k in schema.keywords),
+        "fields_found": found,
+        "fields": labelled,
+        "structure": int(structured),
+    }
+
+
+def explains(found: dict[str, int]) -> bool:
+    """The coverage a clear rules decision needs: half the labelled fields, and two keywords or the structure."""
+    distinctive = found.get("keywords", 0) >= MIN_KEYWORDS or found.get("structure", 0) > 0
+    return distinctive and found.get("fields_found", 0) >= MIN_COVERAGE * found.get("fields", 0)
 
 
 def latest(registry: dict[str, DocSchema]) -> dict[str, DocSchema]:
@@ -183,18 +205,23 @@ def classify(
 ) -> Classification:
     schemas = latest(registry)
     lines = _page_lines(document)
-    whole = _padded(" ".join(text for _, text in lines))
+    text = " ".join(t for _, t in lines)
+    whole = _padded(text)
+    structured = {key: structure(document, schema) for key, schema in schemas.items()}
     scores = {
-        key: _score(whole, schema) + STRUCTURE_POINTS * structure(document, schema)
-        for key, schema in schemas.items()
+        key: _score(whole, schema) + STRUCTURE_POINTS * structured[key] for key, schema in schemas.items()
     }
     pages: dict[int, str | None] = {}
     for page in sorted({p for p, _ in lines}):
         alone = _padded(" ".join(text for p, text in lines if p == page))
         pages[page] = clear_winner({key: _score(alone, schema) for key, schema in schemas.items()})
     warnings = [SEVERAL_DOCUMENTS] if len({t for t in pages.values() if t}) > 1 else []
-    found = Classification(type=None, by="none", scores=scores, pages=pages, warnings=warnings)
-    if winner := clear_winner(scores):
+    top = ranked(scores)[0][0] if scores else None
+    shown = evidence(text, schemas[top], structured[top]) if top else {}
+    found = Classification(
+        type=None, by="none", scores=scores, pages=pages, warnings=warnings, evidence=shown
+    )
+    if (winner := clear_winner(scores)) and explains(shown):
         return found.model_copy(update={"type": winner, "by": "rules"})
     if ai is not None and lines:
         response = ai.ask(classify_request(schemas, _headings(document), _first_page(lines), ai.model))
@@ -211,22 +238,38 @@ def _score_text(value: float) -> str:
     return f"{value:g}"
 
 
+def _shown(found: dict[str, int]) -> str:
+    """'2 keywords, 5 of 7 labelled fields' (and ', structure')."""
+    if not found:
+        return ""
+    k, have, of = found.get("keywords", 0), found.get("fields_found", 0), found.get("fields", 0)
+    text = f"{k} keyword{'' if k == 1 else 's'}, {have} of {of} labelled fields"
+    return text + (", structure" if found.get("structure") else "")
+
+
 def path_step(classification: Classification) -> PathStep:
     """The classify step that opens every field's path."""
     c = classification
     order = ranked(c.scores)
     top = order[0] if order else (None, 0.0)
     second = order[1] if len(order) > 1 else (None, 0.0)
+    shown = _shown(c.evidence)
+    unclear = ""
+    if c.by in ("ai", "rules_unsure") and clear_winner(c.scores) and not explains(c.evidence):
+        unclear = (
+            f" ({top[0]} led {_score_text(top[1])} against {_score_text(second[1])} but showed only {shown})"
+        )
     if c.by == "given":
         detail = "type given"
     elif c.by == "rules":
         detail = f"rules: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}"
+        detail += f" ({shown})" if shown else ""
     elif c.by == "ai":
-        detail = f"AI tie-break between {top[0]} and {second[0]}: {c.type or UNKNOWN}"
+        detail = f"AI tie-break between {top[0]} and {second[0]}: {c.type or UNKNOWN}{unclear}"
     elif c.by == "rules_unsure":
         detail = (
-            f"rules unsure: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}, "
-            "no AI tie-break"
+            f"rules unsure: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}"
+            f"{unclear or (f' ({shown})' if shown else '')}, no AI tie-break"
         )
     else:
         detail = f"no type scored {_score_text(MIN_SCORE)} or more: unknown"
