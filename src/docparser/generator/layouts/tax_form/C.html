@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }
+.row { display: flex; border: 1px solid #333; border-top: 0; } .row:first-of-type { border-top: 1px solid #333; } .row > div { flex: 1; padding: 6px 10px; border-right: 1px solid #333; min-height: 56px; } .row > div:last-child { border-right: 0; }
+.n { display: inline-block; width: 1.6em; height: 1.6em; border: 1px solid #333; border-radius: 50%; text-align: center; margin-right: 6px; font-size: .85em; } .t { font-size: .82em; color: #444; } .v2 { font-size: 1.15em; display: block; margin-top: 4px; }{% endblock %}
+{% macro f(num, field) %}<div><span class="n">{{ num }}</span><span class="t">{{ p.labels[field] }}</span><span class="v2">{{ p.v(field) }}&nbsp;</span></div>{% endmacro %}
+{% macro d(num, text, value) %}<div><span class="n">{{ num }}</span><span class="t">{{ text }}</span><span class="v2">{{ value }}&nbsp;</span></div>{% endmacro %}
+{% block body %}<section class="page"><h1>{{ p.labels.tax_year }} {{ p.v("tax_year") }}</h1><div class="muted" style="margin-bottom:10px">Form W-2, employee's copy</div>
+<div class="row">{{ f("b", "employer_ein") }}{{ d("d", "Control number", p.c("control")) }}{{ d("a", "Social security number", p.c("ssn")) }}</div>
+<div class="row">{{ f("c", "employer") }}{{ f("e", "employee") }}</div>
+<div class="row">{{ d("", "Employer address", p.c("employer_address")) }}{{ d("", "Employee address", p.c("employee_address")) }}</div>
+<div class="row">{{ f(1, "wages") }}{{ f(2, "federal_withheld") }}</div>
+<div class="row">{{ f(3, "ss_wages") }}{{ f(4, "ss_tax") }}</div>
+<div class="row">{{ f(5, "medicare_wages") }}{{ f(6, "medicare_tax") }}</div>
+<div class="row">{{ d("12a", "Code D", p.m(p.x("deferral"))) }}{{ d(7, "Social security tips", p.m("0.00")) }}</div>
+<div class="row">{{ d(16, "State wages", p.m(p.x("state_wages"))) }}{{ d(17, "State income tax", p.m(p.x("state_tax"))) }}{{ d(18, "Local wages", p.m(p.x("local_wages"))) }}</div>
+{{ p.injection() }}</section>{% endblock %}

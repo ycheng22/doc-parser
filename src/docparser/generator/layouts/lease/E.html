@@ -1,0 +1,3 @@
+{% extends "lease/_base.html" %}{% block declarations %}<h1>Lease</h1><p>This lease is made between {{ p.v("landlord") }} and {{ p.v("tenant") }} for the dwelling at {{ p.v("property_address") }}.</p>
+<div class="box" style="margin-bottom:12px">{{ p.kv("start_date") }}{{ p.kv("end_date") }}{{ p.kv("notice_days") }}</div>
+<div class="box" style="margin-bottom:12px">{{ p.kv("monthly_rent") }}{{ p.kv("security_deposit") }}<div class="muted">Late charge {{ p.m(p.x("late_fee")) }}.</div></div>{% endblock %}

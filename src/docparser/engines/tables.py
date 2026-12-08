@@ -2,8 +2,8 @@
 
 A line is a row of cells: a PDF line split at wide gaps, an HTML block element, a Word paragraph or table row, a
 Markdown paragraph or table row. Hidden blocks are left out. Tables are read section by section: the heading above a
-table says which field it fills and whether its amounts are money in or out; a total ends a section; a row with only
-text either starts a new section or continues the description above it.
+table says which field it fills and, in the schema's out and in labels, whether its amounts are money in or out; a
+total ends a section; a row with only text either starts a new section or continues the description above it.
 """
 
 import re
@@ -36,10 +36,9 @@ BLOCK_TAGS = {
 EXCLUDED = re.compile(
     r"\b(pending|suggested|employer|not included|not yet posted|tip guide|memo only)\b", re.I
 )
-MONEY_OUT = re.compile(r"\b(withdrawals?|debits?|money out|payments? and other debits)\b", re.I)
-MONEY_IN = re.compile(r"\b(deposits?|credits?|money in)\b", re.I)
 TOTAL = re.compile(r"\b(total|subtotal)\b", re.I)
 CARRIED = re.compile(r"\b(balance forward|carried forward|brought forward)\b", re.I)
+AMOUNT = re.compile(r"(?<![\w.])[($-]*\$?\d[\d,]*\.\d\d\)?-?(?![\w.])")  # a printed amount, such as $4,200.00
 
 
 @dataclass
@@ -172,8 +171,19 @@ def _roles(field: FieldSpec, header: list[Block]) -> dict[int, tuple[str, str]]:
     return roles
 
 
-def _direction(text: str) -> str | None:
-    out, into = MONEY_OUT.search(text), MONEY_IN.search(text)
+def _direction(heading: str, field: FieldSpec) -> str | None:
+    """'out' or 'in' when the heading names only one direction of the table's money column, in the schema's own
+    out and in labels, so a type's own wording decides ("Available credit" is no direction on a card statement). A
+    heading line that carries an amount ("Total credits $1,250.00") is a summary, never a direction."""
+    money = next((c for c in field.columns if c.type is FieldType.money), None)
+    if money is None:
+        return None
+    text = " ".join(f" {words(part)} " for part in heading.split(" | ") if not AMOUNT.search(part))
+
+    def named(labels: list[str]) -> bool:
+        return any(f" {words(label)} " in text for label in labels)
+
+    out, into = named(money.out_labels), named(money.in_labels)
     if out and not into:
         return "out"
     if into and not out:
@@ -241,7 +251,7 @@ def read_tables(
         if field is None:
             notes.append(f"{engine.value}: table {table.id} not used (heading excluded or unknown)")
             continue
-        sign = _direction(heading)
+        sign = _direction(heading, field)
         last_cells: list[Block] = []
         for n, row in enumerate(table.rows, 1):
             if field is None:

@@ -1,7 +1,7 @@
 id: receipt
 version: 1
 title: Receipt
-keywords: [receipt, subtotal, tax, tip, total, thank you, cashier]
+keywords: [receipt, subtotal, sub total, grand total, tip, thank you, cashier, visa, refunds, exchanges]
 fields:
   - name: merchant
     type: text

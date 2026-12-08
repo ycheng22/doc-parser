@@ -1,0 +1,3 @@
+{% extends "insurance_policy/_base.html" %}{% block declarations %}<h1>{{ p.c("kind") }} policy</h1><p>This policy is issued to {{ p.v("insured") }} for the property at {{ p.c("address") }}.</p>
+<div class="box" style="margin-bottom:12px">{{ p.kv("insurer") }}{{ p.kv("policy_number") }}{{ p.kv("start_date") }}{{ p.kv("end_date") }}</div>
+<div class="box" style="margin-bottom:12px">{{ p.kv("annual_premium") }}{{ p.kv("deductible") }}{{ p.kv("coverage_limit") }}<div class="muted">Liability {{ p.m(p.x("liability")) }}; personal property {{ p.m(p.x("property")) }}.{% if p.c("zone") %} Flood zone {{ p.c("zone") }}.{% endif %}</div></div>{% endblock %}

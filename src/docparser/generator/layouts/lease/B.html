@@ -1,0 +1,5 @@
+{% extends "lease/_base.html" %}{% block declarations %}<h1>{{ p.v("landlord") }}</h1><div class="muted">Lease for a private residence</div>
+<table style="margin:12px 0"><tr><th>Item<th>Detail</tr>
+<tr><td>{{ p.labels.tenant }}<td>{{ p.v("tenant") }}</tr><tr><td>{{ p.labels.property_address }}<td>{{ p.v("property_address") }}</tr><tr><td>{{ p.labels.start_date }}<td>{{ p.v("start_date") }}</tr><tr><td>{{ p.labels.end_date }}<td>{{ p.v("end_date") }}</tr>
+<tr><td>{{ p.labels.monthly_rent }}<td>{{ p.v("monthly_rent") }}</tr>{% if p.has("security_deposit") %}<tr><td>{{ p.labels.security_deposit }}<td>{{ p.v("security_deposit") }}</tr>{% endif %}<tr><td>{{ p.labels.notice_days }}<td>{{ p.v("notice_days") }}</tr>
+<tr><td>Late charge<td>{{ p.m(p.x("late_fee")) }}</tr></table>{% endblock %}

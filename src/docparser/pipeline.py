@@ -1,5 +1,7 @@
-"""One document, start to finish: intake, parse (with OCR where a page needs it), engines, resolver. With AI, the
-column map, text AI and vision are each asked only for what the cheaper engines left open."""
+"""One document, start to finish: intake, parse (with OCR where a page needs it), classify, engines, resolver. With
+AI, the column map, text AI and vision are each asked only for what the cheaper engines left open; a document of no
+registered type gets an AI-drafted schema and then the same engines; a user's own questions are answered last, by
+text AI alone (spec 6.7)."""
 
 import time
 from decimal import Decimal
@@ -7,22 +9,35 @@ from pathlib import Path
 from typing import Literal
 
 from docparser.ai.runtime import AIRuntime
+from docparser.classify.classifier import classify, given, latest, path_step, yellow_reasons
+from docparser.contracts.candidate import Engine
+from docparser.contracts.classification import Classification
 from docparser.contracts.document import CanonicalDocument
-from docparser.contracts.result import FieldResult, RunResult
-from docparser.engines.base import NOT_ASKED, EngineRun, period_from
+from docparser.contracts.result import FieldResult, PathStep, RunResult, Step
+from docparser.engines.base import NOT_ASKED, EngineRun, not_asked, period_from
 from docparser.engines.column_map import run_column_map
+from docparser.engines.custom import NOT_MEASURED as CUSTOM_NOT_MEASURED
+from docparser.engines.custom import answer_questions
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
 from docparser.engines.text_ai import run_text_ai
 from docparser.engines.vision_ai import run_vision
 from docparser.intake.inspect import Reason, Rejected, inspect
 from docparser.parsers.base import parse
-from docparser.registry.model import DocSchema
+from docparser.registry.draft import DRAFT_USD, draft_schema, save_draft
+from docparser.registry.loader import load_registry
+from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.escalate import Escalation, escalate
-from docparser.resolve.resolver import resolve
+from docparser.resolve.resolver import finish, resolve
 
 Engines = Literal["native", "rules", "text", "vision"]
 AI_UNAVAILABLE = "ai_unavailable"
+NO_DRAFT = "unknown: no usable draft"
+NO_VISION = "the schema is not from the registry, and a vision reading has no line or quote to check"
+NOT_MEASURED = {
+    "draft": "the schema was drafted by AI and is not measured",
+    "approved": "the schema was approved from an AI draft and is not measured",
+}
 
 
 def system_name(engines: Engines, ocr: bool = True) -> str:
@@ -31,15 +46,52 @@ def system_name(engines: Engines, ocr: bool = True) -> str:
     return f"no-ai-{'ocr' if ocr and engines == 'rules' else engines}"
 
 
-def _rejected(schema: DocSchema, system: str, error: str) -> RunResult:
+def _rejected(schema: DocSchema | None, system: str, error: str) -> RunResult:
     return RunResult(
         run_id=f"{system}-rejected",
         document_id="",
-        document_type=schema.id,
-        schema_id=schema.key,
+        document_type=schema.id if schema else "",
+        schema_id=schema.key if schema else "",
         system=system,
         fields={},
         error=error,
+    )
+
+
+def _ai_totals(ai: AIRuntime | None) -> tuple[Decimal, dict[str, int], dict[str, Decimal]]:
+    if ai is None:
+        return Decimal(0), {}, {}
+    return ai.spent_usd, dict(ai.by_task), dict(ai.cost_by_task)
+
+
+def _unknown(
+    document: CanonicalDocument,
+    classification: Classification,
+    system: str,
+    ai: AIRuntime | None,
+    started: float,
+    notes: list[str],
+) -> RunResult:
+    """No registered type fits and no usable schema could be drafted: the run stops with no values."""
+    cost, calls, costs = _ai_totals(ai)
+    warnings = [*document.warnings, *classification.warnings]
+    if ai is None or ai.notes:
+        warnings.append(AI_UNAVAILABLE)
+    return RunResult(
+        run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",
+        document_id=document.document_id,
+        document_type="unknown",
+        schema_id="",
+        system=system,
+        fields={},
+        cost_usd=cost,
+        ai_calls=calls,
+        ai_cost_usd=costs,
+        ms=round((time.perf_counter() - started) * 1000),
+        error=NO_DRAFT,
+        warnings=warnings,
+        classification=classification,
+        draft_notes=notes,
     )
 
 
@@ -57,7 +109,10 @@ def _with_ai(
     asked = escalate(document, schema, fields)
     runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision, asked.text))
     fields = resolve(document, schema, runs)
-    if vision:
+    if vision and schema.origin != "registry":
+        runs.append(not_asked(Engine.vision_ai, schema, NO_VISION))
+        fields = resolve(document, schema, runs)
+    elif vision:
         asked = escalate(document, schema, fields)
         runs.append(
             _explained(
@@ -84,15 +139,24 @@ def _explained(
 
 def parse_document(
     path: Path,
-    schema: DocSchema,
+    schema: DocSchema | None,
     *,
     engines: Engines = "rules",
     ocr: bool = True,
     ai: AIRuntime | None = None,
+    registry: dict[str, DocSchema] | None = None,
+    questions: list[FieldSpec] | None = None,
 ) -> RunResult:
     """engines="native" runs the native engine alone; "rules" adds rules; "text" adds the column map and text AI;
     "vision" adds vision crops. `ocr=False` leaves scans and photos unread, for the layer comparison. Without `ai`
-    the AI engines are off and the result is marked ai_unavailable."""
+    the AI engines are off and the result is marked ai_unavailable. With `schema=None` the document is classified
+    against `registry` (the schema files by default), with an AI tie-break when `ai` is given; a type that was not
+    a clear rules decision holds every value to at most yellow. A document of no registered type gets a schema drafted
+    by AI (with AI only), saved to ~/.docparser/drafts/, and the same engines; a schema that is not from the registry
+    (drafted, or approved from a draft) holds every value to at most yellow, and skips vision, whose readings have no
+    line or quote to check. `questions` (custom fields, engines/custom.py) are answered after everything else, in a
+    text AI request of their own, so the schema's own fields are the same with and without them; each answer is at
+    most yellow."""
     started = time.perf_counter()
     system = system_name(engines, ocr)
     try:
@@ -101,24 +165,67 @@ def parse_document(
         return _rejected(schema, system, f"{error.reason}: {error.message}")
     except Exception:  # a damaged file that passed intake; the message never carries document text
         return _rejected(schema, system, f"{Reason.corrupt}: the file is damaged or too complex to read")
+    if ai is not None:
+        ai.start_document()
+    notes: list[str] = []
+    draft_file: str | None = None
+    if schema is None:
+        registry = registry if registry is not None else load_registry()
+        classification = classify(document, registry, ai)
+        if classification.type is None:
+            if ai is None:
+                return _unknown(
+                    document, classification, system, ai, started, ["AI is off: no schema drafted"]
+                )
+            ai.extra_usd = DRAFT_USD
+            try:
+                schema, notes = draft_schema(document, ai)
+            except Exception as error:  # a draft is AI-authored input: nothing in it may stop the run
+                schema, notes = None, [f"drafting failed ({type(error).__name__})"]
+            if schema is None:
+                return _unknown(document, classification, system, ai, started, notes)
+            try:
+                saved = save_draft(schema)
+            except OSError as error:  # the reason only, never the path (it names the home folder)
+                notes.append(f"the draft could not be saved ({error.strerror or type(error).__name__})")
+            else:
+                draft_file = saved.name
+                if saved.name != f"{schema.key}.yaml":
+                    notes.append(
+                        f"a different {schema.key}.yaml was already saved and was kept; "
+                        f"this draft was saved beside it as {saved.name}"
+                    )
+        else:
+            schema = latest(registry)[classification.type]
+    else:
+        classification = given(schema)
     runs = [run_native(document, schema)]
     if engines != "native":
         runs.append(run_rules(document, schema))
     fields = resolve(document, schema, runs)
-    warnings, cost, calls, costs = list(document.warnings), Decimal(0), {}, {}
+    warnings = [*document.warnings, *classification.warnings]
     if engines in ("text", "vision"):
-        if ai is not None:
-            ai.start_document()
         fields = _with_ai(document, schema, runs, fields, path, ai, vision=engines == "vision")
         if ai is None or ai.notes:
             warnings.append(AI_UNAVAILABLE)
-        cost = ai.spent_usd if ai is not None else Decimal(0)
-        calls = dict(ai.by_task) if ai is not None else {}
-        costs = dict(ai.cost_by_task) if ai is not None else {}
+    custom: dict[str, FieldResult] = {}
+    if questions:
+        on = engines in ("text", "vision")
+        custom = answer_questions(document, schema, questions, ai if on else None, vision=engines == "vision")
+        fields = {**fields, **custom}
+    first, reasons = path_step(classification), yellow_reasons(classification)
+    if schema.origin == "draft":
+        first = PathStep(
+            step=Step.classify, status="used", detail=f"unknown: drafted schema {schema.id} ({first.detail})"
+        )
+    if schema.origin != "registry":
+        reasons.append(NOT_MEASURED[schema.origin])
+    fields = finish(fields, first, reasons, {name: [CUSTOM_NOT_MEASURED] for name in custom})
+    cost, calls, costs = _ai_totals(ai)
     return RunResult(
         run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",
         document_id=document.document_id,
-        document_type=schema.id,
+        document_type="unknown" if schema.origin == "draft" else schema.id,
         schema_id=schema.key,
         system=system,
         fields=fields,
@@ -127,4 +234,8 @@ def parse_document(
         ai_cost_usd=costs,
         ms=round((time.perf_counter() - started) * 1000),
         warnings=warnings,
+        classification=classification,
+        draft_notes=notes,
+        draft_file=draft_file,
+        custom=list(custom),
     )

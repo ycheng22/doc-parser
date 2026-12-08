@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; } td.bn { width: 3.2em; text-align: center; font-weight: 700; border: 1px solid #999; }{% endblock %}
+{% block body %}<section class="page"><div class="box" style="margin-bottom:14px"><b>Form W-2 Wage and Tax Statement</b><div class="kv"><span class="k">{{ p.labels.tax_year }}</span> {{ p.v("tax_year") }}</div></div>
+<div class="cols"><div class="box"><div class="kv"><span class="k">Box c</span> {{ p.labels.employer }}: {{ p.v("employer") }}</div><div class="muted">{{ p.c("employer_address") }}</div><div class="kv"><span class="k">Box b</span> {{ p.labels.employer_ein }}: {{ p.v("employer_ein") }}</div></div>
+<div class="box"><div class="kv"><span class="k">Box e</span> {{ p.labels.employee }}: {{ p.v("employee") }}</div><div class="muted">{{ p.c("employee_address") }}</div><div class="kv"><span class="k">Box a</span> Social security number: {{ p.c("ssn") }}</div></div></div>
+<table style="margin-top:16px"><tr><th>Box<th>Description<th class="r">Amount</tr>
+{% for num, f in [(1, "wages"), (2, "federal_withheld"), (3, "ss_wages"), (4, "ss_tax"), (5, "medicare_wages"), (6, "medicare_tax")] %}<tr><td class="bn">{{ num }}<td>{{ p.labels[f] }}<td class="r">{{ p.v(f) }}&nbsp;</tr>{% endfor %}
+<tr><td class="bn">7<td>Social security tips<td class="r">{{ p.m("0.00") }}</tr><tr><td class="bn">12a<td>Code D, elective deferrals<td class="r">{{ p.m(p.x("deferral")) }}</tr>
+<tr><td class="bn">16<td>State wages, tips, etc.<td class="r">{{ p.m(p.x("state_wages")) }}</tr><tr><td class="bn">17<td>State income tax<td class="r">{{ p.m(p.x("state_tax")) }}</tr></table>
+<p class="muted">Control number {{ p.c("control") }}. State {{ p.c("state") }} ID {{ p.c("state_id") }}.</p>{{ p.injection() }}</section>{% endblock %}

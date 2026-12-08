@@ -110,7 +110,7 @@ A block holds: ID, kind, text or typed value, location (page box, cell, row/colu
 Local layout and tables: built from word boxes by the project's own code, for native PDF text and OCR words alike (lines on the upright page, boxes mapped back to the original). Docling was planned here and dropped in phase 2 [Owner, 2026-12-02]: it would add PyTorch models and slow CPU runs for layouts the word-box code already handles; it is reconsidered only if OCR table results fall well short of native ones.
 
 ### 6.3 Classifier (§14)
-Rules score each type from keywords, structure and labels. A clear winner stops there. Otherwise text AI picks from the registered types or "unknown", using the first page and headings. Pages that score as different types raise "may contain more than one document".
+Rules score each type from keywords, structure and labels. A clear winner stops there. Otherwise text AI picks from the registered types or "unknown", using the first page and headings. Pages that score as different types raise "may contain more than one document". *Built in phase 4: a type scores 3 per keyword found plus 1 per field with a label found, plus 3 for structure (the file is one of the type's tables plus lines that each start with one of its labels). A clear winner scores at least 4 and 1.5 times the next, and must explain the document: at least half of its labelled fields found, and two keywords, its structure, or no caption-and-value line that its labels do not explain. Otherwise text AI picks from the first page (up to 3,000 characters) and headings (up to 1,000). Every value of a document whose type was not a clear rules decision, or that may hold more than one document, is at most yellow; without AI the top type stands as "rules unsure", also at most yellow.*
 
 ### 6.4 Schema registry (§4)
 Versioned YAML, one per type. A field has: name, type (text, date, money, number, percent, yes/no, table), plain-language question, labels, optional pattern, `must_not_miss`, `semantic`, and named checks. Checks come from a fixed library (sum equals, balance, date order, amortization and similar). A schema holds no code, so an AI-drafted schema cannot run anything.
@@ -155,6 +155,12 @@ AI drafts a schema: field names, types, questions, labels, and checks from the l
 
 Users who run it locally can also add their own questions to any document. Those fields follow the same rule.
 
+*Built in phase 4:*
+- *Drafting is one request on the visible lines (up to 6,000 characters). An unknown document gets $0.002 more AI allowance than the usual $0.002 per document, for that document only, so text AI can still run after the draft.*
+- *Code checks every draft: names, types, sizes, and checks from the library with the right arguments. A draft may not set a pattern, must-not-miss or required. Drafts are saved under `~/.docparser/drafts/`, outside the repo; `docparser schemas approve` copies one into the registry with origin "approved", still at most yellow.*
+- *Vision is not used on drafted or approved schemas: a vision reading has no line or quote to check.*
+- *Custom questions (`run --ask`, `evaluate --questions`) go to text AI only, in a request of their own, with the field descriptions marked as data (`text_ai.v3`). A document whose visible lines fit in 6,000 characters is sent whole for them, since a question need not use the document's words; a longer one uses the usual search. The schema's own fields are the same with and without questions.*
+
 ### 6.8 Resolver and checks (§6)
 Normalize (dates to ISO, money to decimal plus currency), drop candidates with bad evidence, group equal values, compare.
 
@@ -193,6 +199,7 @@ API: upload, run status and events, results, add a question, list and approve sc
 - On the account side: a separate project key, prepaid credit, auto-recharge off. The owner sets this.
 - Development uses replay and the local Claude agent. OpenAI is used for a 30-page tuning subset and the final measured runs. *(Phase 3: replay and OpenAI only; the Claude agent provider is deferred, see 6.6.)*
 - Every response is recorded, so nothing is paid for twice.
+- *Per document (built in phase 3 and 4): $0.002 of AI, plus $0.002 for a document that needs a schema draft and $0.0015 for its custom questions, each added only to that document.*
 
 Measured in phase 0 with `gpt-6-luna` ($0.10 in, $0.50 out per million tokens; `gpt-5-mini` is deprecated): a whole-document baseline call averages 2,755 input and 394 output tokens, $0.0005. Other rows scale from that and are still guesses:
 
@@ -231,6 +238,8 @@ If the money runs short, the AI-read patterns get fewer examples and therefore s
 | Lease | rent, deposit, dates, notice period | can rent rise mid-lease? | date order |
 | Insurance policy | premium, deductible, limits, dates | flood covered? | installments sum; date order |
 | Notice (tax letter, traffic ticket) | issuer, dates, amount due, respond-by | must appear? | deadline arithmetic, only if stated |
+
+*Built in phase 4: tax forms are W-2 only (1099 forms are left out, with checkboxes, by the owner's approval). The transaction export checks date order, dates within the period and duplicate rows; the sign rule is not a check. The lease's notice period is the number of days. Cross-file checks (pay stubs to W-2) stay in phase 5. The eight new types have plain documents only: no hard set and no handwriting.*
 
 ## 8. Test data and evaluation
 
@@ -282,6 +291,8 @@ Each phase ends with something that runs and a measured result. Size is relative
 | 5 | Confidence | Larger calibration set, measured rates, colors, cross-file checks, real set | Frozen test run; false-green rate reported | M |
 | 6 | Service | API, worker and queue, resume and retry, logs and traces, Docker, local app | A clone runs with one command | M |
 | 7 | Demo | Samples, recorded export, archify pieces, GIF, page, README, deploy | Public page live | M |
+
+*Phase 4 as built: the eight types with plain documents only (no hard set, no handwriting, W-2 only, no checkboxes), 10 documents per cell; the local Claude agent provider moved to phase 6 with the owner's approval. Results: `docs/results/phase-4-breadth.md`.*
 
 Until phase 6 the engine is a Python package with a command line. Phases 0–3 are the heart of the project; if time runs short, cut types in phase 4, not phases 0–3 or 5.
 

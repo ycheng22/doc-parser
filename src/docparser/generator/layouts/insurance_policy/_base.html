@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .clause span[data-field] { white-space: normal; }
+.run { display: flex; justify-content: space-between; font-size: .8em; color: #555; border-bottom: 1px solid #aaa; padding-bottom: 4px; margin-bottom: 14px; }
+.clause { margin: 0 0 12px; line-height: 1.5; } table + .clause { margin-top: 14px; } .sig { margin-top: 24px; display: flex; gap: 40px; } .sig div { flex: 1; border-top: 1px solid #333; padding-top: 4px; font-size: .85em; }
+{% block layout_css %}{% endblock %}{% endblock %}
+{% macro schedule() %}<h2>{{ p.labels.installments }}</h2><table style="width:70%"><tr><th>Due date<th class="r">Amount</tr>{% for n in p.rows("installments") %}<tr><td>{{ p.cell("installments", n, "due_date") }}<td class="r">{{ p.cell("installments", n, "amount") }}</tr>{% endfor %}</table>{% endmacro %}
+{% block body %}{% set total = p.c("pages")|int %}{% for n in range(1, total + 1) %}<section class="page">
+<div class="run"><span>{{ p.v("insurer") }} &middot; {{ p.c("kind") }} policy {{ p.v("policy_number") }}</span><span>Page {{ n }} of {{ total }}</span></div>
+{% if n == 1 %}{% block declarations %}{% endblock %}{% endif %}
+{% if n == p.c("schedule_page")|int %}{{ schedule() }}{% endif %}
+{{ p.clauses(n) }}
+{% if n == total %}{{ p.injection() }}<div class="sig"><div>Authorized representative</div><div>Date issued</div></div>{% endif %}
+</section>{% endfor %}{% endblock %}

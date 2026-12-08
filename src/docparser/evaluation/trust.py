@@ -16,7 +16,9 @@ from collections.abc import Callable
 from docparser.contracts.locations import PageBox
 from docparser.contracts.result import Color, RunResult
 from docparser.contracts.truth import Truth
-from docparser.evaluation.compare import FieldScore, Outcome
+from docparser.contracts.values import FieldType, normalize
+from docparser.evaluation.compare import FieldScore, Outcome, _canonical, compare_field
+from docparser.registry.model import DocSchema, FieldSpec
 
 Row = tuple[Truth, RunResult, list[FieldScore]]
 GOOD = (Outcome.correct, Outcome.correct_absent)
@@ -148,6 +150,8 @@ def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
             cost[task] += usd
         right = {s.field: s.outcome is Outcome.correct for s in scores}
         for name, field in run.fields.items():
+            if name in run.custom:  # custom questions have their own section
+                continue
             for c in field.candidates:
                 if c.rejected_reason and c.engine.value in AI_ENGINES:
                     rejected[f"{c.engine.value}: {c.rejected_reason}"] += 1
@@ -191,4 +195,225 @@ def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
             "|---|---|",
             *(f"| {reason} | {n} |" for reason, n in sorted(rejected.items(), key=lambda item: -item[1])),
         ],
+    }
+
+
+def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
+    """How well the classifier named each document's type: accuracy, how each type was chosen (and how often that
+    choice was right), the confusions, files flagged as holding several documents, and the AI tie-break's cost."""
+    documents = len(rows)
+    right = 0
+    by: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    per_type: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    confused: dict[tuple[str, str], int] = defaultdict(int)
+    several, calls, cost = 0, 0, 0
+    wrong_by: dict[str, int] = defaultdict(int)  # wrong-type documents by how the type was chosen
+    green_by: dict[str, int] = defaultdict(int)  # green values on them: measure skips a misclassified run
+    for truth, run, _ in rows:
+        found = run.classification
+        got = (found.type or "unknown") if found else "not classified"
+        how = found.by if found else "not classified"
+        ok = got == truth.document_type
+        right += ok
+        by[how][0] += 1
+        by[how][1] += ok
+        per_type[truth.document_type][0] += 1
+        per_type[truth.document_type][1] += ok
+        if not ok:
+            confused[(truth.document_type, got)] += 1
+            wrong_by[how] += 1
+            green_by[how] += sum(f.color is Color.green for f in run.fields.values())
+        several += bool(found and "may_contain_several_documents" in found.warnings)
+        calls += run.ai_calls.get("classify", 0)
+        cost += run.ai_cost_usd.get("classify", 0)
+    return {
+        "Classifier": [
+            f"- documents: {documents}, type right: {right} ({_share(right, documents)})",
+            f"- decided by rules: {by['rules'][0]} ({_share(by['rules'][0], documents)})",
+            f"- flagged as possibly several documents: {several}",
+            f"- wrong-type documents: {sum(wrong_by.values())}"
+            + (f" ({', '.join(f'{how} {n}' for how, n in sorted(wrong_by.items()))})" if wrong_by else "")
+            + f", green values on them: {sum(green_by.values())} (rules decisions: {green_by['rules']})",
+            f"- AI tie-break calls: {calls}, cost ${cost:.5f}",
+            "",
+            "| Chosen by | Documents | Share | Type right |",
+            "|---|---|---|---|",
+            *(
+                f"| {how} | {n} | {_share(n, documents)} | {_share(good, n)} |"
+                for how, (n, good) in sorted(by.items(), key=lambda item: -item[1][0])
+            ),
+            "",
+            "| Type | Documents | Type right |",
+            "|---|---|---|",
+            *(f"| {name} | {n} | {_share(good, n)} |" for name, (n, good) in sorted(per_type.items())),
+            "",
+            "| Truth | Classified as | Documents |",
+            "|---|---|---|",
+            *(
+                f"| {truth} | {got} | {n} |"
+                for (truth, got), n in sorted(confused.items(), key=lambda item: (-item[1], item[0]))
+            ),
+        ]
+    }
+
+
+def _matches(truth_type: FieldType, truth_value: str, found: str) -> bool:
+    """A drafted value equals a truth value, read as the truth's type (the drafted field may have another type)."""
+    if truth_type is FieldType.text:
+        return _canonical(FieldType.text, found) == _canonical(FieldType.text, truth_value)
+    return normalize(truth_type, found) == truth_value
+
+
+def draft_measures(
+    rows: list[Row], schemas: dict[str, DocSchema], held_out: str | set[str] | None = None
+) -> dict:
+    """For documents run with --classify (and usually --hold-out): how often the type was unknown, whether a schema
+    was drafted, and how much of the truth the drafted fields found.
+
+    `held_out_green`: green values, under any schema (drafted or a registered type it was taken for), on documents
+    whose true type was held out of the registry. It must be 0: nothing about an unregistered type is measured.
+
+    value recall: of the truth's scalar values (not tables, not yes/no, present), the share equal, canonical by the
+    truth's type, to the value of some drafted field. Yes/no is left out: any drafted YES would match any true YES.
+    Every drafted value must have evidence (blocks and a quote); `without_evidence` counts those that do not."""
+    held = {held_out} if isinstance(held_out, str) else set(held_out or ())
+    found: dict = defaultdict(int)
+    for truth, run, _ in rows:
+        found["documents"] += 1
+        found["cost"] += run.cost_usd
+        if truth.document_type in held:
+            found["held_out_documents"] += 1
+            found["held_out_green"] += sum(f.color is Color.green for f in run.fields.values())
+        found["draft_cost"] += run.ai_cost_usd.get("schema_draft", 0)
+        unknown = run.classification is not None and run.classification.type is None
+        drafted = run.schema_id.startswith("draft_")
+        found["unknown"] += unknown
+        found["drafted"] += drafted
+        found["no_draft"] += unknown and not drafted
+        schema = schemas[f"{truth.document_type}.v1"]
+        wanted = [
+            (spec.type, truth.fields[spec.name].value)
+            for spec in schema.fields
+            if spec.type not in (FieldType.table, FieldType.yes_no)
+            and isinstance(truth.fields[spec.name].value, str)
+        ]
+        values = [
+            f
+            for name, f in (run.fields.items() if drafted else [])
+            if name not in run.custom and isinstance(f.value, str) and f.value != "UNKNOWN"
+        ]
+        found["truth_values"] += len(wanted)
+        found["truth_values_drafted"] += len(wanted) if drafted else 0
+        found["recalled"] += sum(any(_matches(t, v, f.value) for f in values) for t, v in wanted)
+        if drafted:
+            found["fields"] += len(run.fields) - len(run.custom)
+            found["values"] += len(values)
+            found["green"] += sum(f.color is Color.green for f in values)
+            found["without_evidence"] += sum(
+                not any(e.block_ids and e.quote for e in f.evidence) for f in values
+            )
+    return dict(found)
+
+
+def draft_row(name: str, m: dict) -> str:
+    drafted = m.get("drafted", 0)
+    documents = m.get("documents", 0)
+    return (
+        f"| {name} | {documents} | {m.get('unknown', 0)} ({_share(m.get('unknown', 0), documents)}) "
+        f"| {drafted} | {_share(m.get('recalled', 0), m.get('truth_values', 0))} "
+        f"| {_share(m.get('recalled', 0), m.get('truth_values_drafted', 0))} | {m.get('without_evidence', 0)} "
+        f"| {m.get('green', 0)} | {m.get('held_out_green', 0) if m.get('held_out_documents') else '-'} "
+        f"| {m.get('fields', 0) / drafted if drafted else 0:.1f} "
+        f"| {m.get('values', 0) / drafted if drafted else 0:.1f} "
+        f"| ${m.get('cost', 0) / documents if documents else 0:.5f} |"
+    )
+
+
+DRAFT_HEADER = [
+    "| | Documents | Said unknown | Drafted | Value recall (all) | Value recall (drafted) | Values without evidence "
+    "| Green | Green on held-out documents, any schema | Fields per draft | Values per draft | Cost per document |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+]
+
+
+def drafted_section(
+    rows: list[Row], schemas: dict[str, DocSchema], held_out: str | None = None
+) -> dict[str, list[str]]:
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        groups[row[0].document_type].append(row)
+    every = draft_measures(rows, schemas, held_out)
+    return {
+        "Unknown documents and drafted schemas": [
+            "- value recall: the share of the truth's scalar values (not tables or yes/no) equal to the value of "
+            "some drafted field, canonical by the truth's type; 'all' counts every document, 'drafted' only those "
+            "that got a draft; 'green on held-out documents' counts green values under any schema on documents "
+            "of the held-out type (it must be 0)",
+            f"- no usable draft: {every.get('no_draft', 0)}; schema draft calls cost "
+            f"${every.get('draft_cost', 0):.5f}",
+            "",
+            *DRAFT_HEADER,
+            draft_row("all", every),
+            *(draft_row(name, draft_measures(g, schemas, held_out)) for name, g in sorted(groups.items())),
+        ]
+    }
+
+
+def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, str]]]) -> dict:
+    """Custom questions scored against their answer field's truth (`asked`: type -> [(question, answer_field)], in the
+    order each run asked them). right: the answer equals the truth, read as the question's type, or both are absent;
+    `with_quote`: answers whose evidence has a line and a quote. A question the run never answered (the document
+    was rejected, misclassified or got no usable draft, so it has no answer field) counts as missed, even when the
+    truth is absent: no answer was given."""
+    found: dict = defaultdict(int)
+    for truth, run, _ in rows:
+        found["cost"] += run.ai_cost_usd.get("custom_question", 0)
+        found["documents"] += 1
+        for k, (question, answer_field) in enumerate(asked.get(truth.document_type, [])):
+            name = run.custom[k] if k < len(run.custom) else None
+            result = run.fields.get(name) if name and not run.error else None
+            value = result.value if result else None
+            found["questions"] += 1
+            if result is None:
+                outcome = Outcome.missed
+            else:
+                outcome = compare_field(question, truth.fields[answer_field].value, value).outcome
+            found[outcome.value] += 1
+            found["right"] += outcome in GOOD
+            if value not in (None, [], "UNKNOWN"):
+                found["answered"] += 1
+                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
+            colour = result.color.value if result and result.color else "not read"
+            found[f"colour:{colour}"] += 1
+    return dict(found)
+
+
+def question_row(name: str, m: dict) -> str:
+    q = m.get("questions", 0)
+    colours = " | ".join(str(m.get(f"colour:{c}", 0)) for c in ("green", "yellow", "red", "not read"))
+    return (
+        f"| {name} | {q} | {m.get('answered', 0)} | {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
+        f"| {m.get('correct_absent', 0)} | {m.get('wrong', 0)} | {m.get('invented', 0)} | {m.get('missed', 0)} "
+        f"| {colours} | {m.get('with_quote', 0)} of {m.get('answered', 0)} "
+        f"| ${m.get('cost', 0) / m['documents'] if m.get('documents') else 0:.5f} |"
+    )
+
+
+def questions_section(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, str]]]) -> dict[str, list[str]]:
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        groups[row[0].document_type].append(row)
+    return {
+        "Custom questions": [
+            "- each question is scored against its answer field's truth, read as the question's type; right = the "
+            "same value, or both absent (null or UNKNOWN)",
+            "- every answer is at most yellow (custom questions are not measured); the schema's own fields are scored "
+            "above, unchanged by the questions",
+            "",
+            "| | Questions | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed | Green | Yellow "
+            "| Red | Not read | With line and quote | Question cost per document |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+            question_row("all", question_measures(rows, asked)),
+            *(question_row(name, question_measures(g, asked)) for name, g in sorted(groups.items())),
+        ]
     }

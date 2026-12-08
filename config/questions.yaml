@@ -1,0 +1,80 @@
+# Custom questions for `docparser evaluate --questions config/questions.yaml` (spec 6.7).
+# Two per type, worded the way a person might ask, without the schema's own labels. Each is scored against the truth
+# of `answer_field`, read as the question's type (`as`). Written from development layouts (A, B) only.
+bank_statement:
+  - question: Which organisation sent this summary?
+    as: text
+    answer_field: bank
+  - question: How much was left at the close of the period?
+    as: money
+    answer_field: closing_balance
+pay_stub:
+  - question: Which business is this person working for?
+    as: text
+    answer_field: employer
+  - question: After taxes and other amounts come out, how much does this person receive this time?
+    as: money
+    answer_field: net_pay
+receipt:
+  - question: Where was this purchase made (the name of the business)?
+    as: text
+    answer_field: merchant
+  - question: Can the customer bring the purchase back for their money?
+    as: yes_no
+    answer_field: returnable
+bill:
+  - question: How much must the customer pay on this invoice?
+    as: money
+    answer_field: amount_due
+  - question: What is the last day to pay without being late?
+    as: date
+    answer_field: due_date
+credit_card_statement:
+  - question: What is the smallest sum the cardholder can pay this time?
+    as: money
+    answer_field: minimum_payment
+  - question: Who sent this card statement?
+    as: text
+    answer_field: issuer
+insurance_policy:
+  - question: Who provides this coverage?
+    as: text
+    answer_field: insurer
+  - question: How much of each claim does the customer pay before coverage applies?
+    as: money
+    answer_field: deductible
+lease:
+  - question: How much must be paid every month to live in the home?
+    as: money
+    answer_field: monthly_rent
+  - question: On what day does the rental begin?
+    as: date
+    answer_field: start_date
+loan_agreement:
+  - question: How much money does the person receive from this loan?
+    as: money
+    answer_field: loan_amount
+  - question: Does paying off the whole debt before its scheduled end cost an extra charge?
+    as: yes_no
+    answer_field: prepayment_penalty
+notice:
+  - question: Who wrote this letter?
+    as: text
+    answer_field: issuer
+  - question: What sum must the recipient pay?
+    as: money
+    answer_field: amount_due
+tax_form:
+  - question: In which year were these earnings paid?
+    as: number
+    answer_field: tax_year
+  - question: Over the year, how much national income tax did the business hold from this person's earnings?
+    as: money
+    answer_field: federal_withheld
+transaction_export:
+  - question: What is the earliest day this file covers?
+    as: date
+    answer_field: period_start
+  - question: Which card or bank number (final four digits only) are these rows for?
+    as: text
+    answer_field: account_last4

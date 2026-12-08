@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }
+.g { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; border: 2px solid {{ p.accent }}; } .cell { border: 1px solid {{ p.accent }}; padding: 6px 8px; min-height: 70px; display: flex; flex-direction: column; justify-content: space-between; }
+.cell .val { font-size: 1.3em; min-height: 1.4em; } .cell .cap { font-size: .78em; color: #444; } .cell .bn { display: inline-block; background: {{ p.accent }}; color: #fff; padding: 0 5px; margin-right: 4px; }{% endblock %}
+{% macro cell(num, field, span=1) %}<div class="cell" style="grid-column: span {{ span }}"><div class="val">{{ p.v(field) }}</div><div class="cap"><span class="bn">{{ num }}</span>{{ p.labels[field] }}</div></div>{% endmacro %}
+{% macro dist(num, text, value, span=1) %}<div class="cell" style="grid-column: span {{ span }}"><div class="val">{{ value }}</div><div class="cap"><span class="bn">{{ num }}</span>{{ text }}</div></div>{% endmacro %}
+{% block body %}<section class="page"><div class="bar" style="display:flex;justify-content:space-between"><b>W-2 Wage and Tax Statement</b><span>{{ p.labels.tax_year }} {{ p.v("tax_year") }}</span></div>
+<div class="g" style="margin-top:12px">
+{{ cell("c", "employer", 2) }}{{ cell("b", "employer_ein") }}
+{{ cell("e", "employee", 2) }}{{ dist("a", "Employee's SSN", p.c("ssn")) }}
+{{ dist("", "Employer address", p.c("employer_address"), 2) }}{{ dist("d", "Control number", p.c("control")) }}
+{{ cell(1, "wages") }}{{ cell(2, "federal_withheld") }}{{ dist(12, "Code D deferrals", p.m(p.x("deferral"))) }}
+{{ cell(3, "ss_wages") }}{{ cell(4, "ss_tax") }}{{ dist(7, "Social security tips", p.m("0.00")) }}
+{{ cell(5, "medicare_wages") }}{{ cell(6, "medicare_tax") }}{{ dist(8, "Allocated tips", "") }}
+{{ dist(16, "State wages", p.m(p.x("state_wages"))) }}{{ dist(17, "State income tax", p.m(p.x("state_tax"))) }}{{ dist(18, "Local wages", p.m(p.x("local_wages"))) }}
+</div><p class="muted" style="margin-top:12px">Employee copy. Employee address: {{ p.c("employee_address") }}</p>{{ p.injection() }}</section>{% endblock %}

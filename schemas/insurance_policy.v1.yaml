@@ -1,0 +1,55 @@
+id: insurance_policy
+version: 1
+title: Insurance policy
+keywords: [insurance policy, policy number, insured, premium, deductible, coverage limit, declarations, exclusions]
+fields:
+  - name: insurer
+    type: text
+    question: Which company issued the policy?
+    labels: [Insurer, Insurance company, Issued by]
+    required: true
+  - name: policy_number
+    type: text
+    question: What is the policy number?
+    labels: [Policy number, Policy no., Policy ID]
+  - name: insured
+    type: text
+    question: Who is the named insured?
+    labels: [Named insured, Insured, Policyholder]
+  - name: start_date
+    type: date
+    question: On what date does the coverage begin?
+    labels: [Effective date, Policy start, Coverage begins]
+  - name: end_date
+    type: date
+    question: On what date does the coverage end?
+    labels: [Expiration date, Policy end, Coverage ends]
+  - name: annual_premium
+    type: money
+    question: What is the total premium for the policy year?
+    labels: [Annual premium, Total annual premium, Premium for the year]
+    required: true
+  - name: deductible
+    type: money
+    question: What is the deductible?
+    labels: [Deductible, Policy deductible, Your deductible]
+  - name: coverage_limit
+    type: money
+    question: What is the coverage limit for the insured property?
+    labels: [Coverage limit, Limit of liability, Maximum coverage]
+  - name: installments
+    type: table
+    question: List every premium installment, with its due date and amount.
+    labels: [Payment schedule, Installments, Premium installments]
+    columns:
+      - {name: due_date, type: date, labels: [Due date, Installment due, Payment date]}
+      - {name: amount, type: money, labels: [Amount, Installment amount, Payment]}
+  - name: flood_covered
+    type: yes_no
+    question: Does the policy cover flood damage? NO if flood is excluded. UNKNOWN if it does not say.
+    semantic: true
+checks:
+  - use: sum_equals
+    args: {parts: [installments.amount], total: annual_premium}
+  - use: date_order
+    args: {dates: [start_date, end_date]}

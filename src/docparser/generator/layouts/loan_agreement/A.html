@@ -1,0 +1,4 @@
+{% extends "loan_agreement/_base.html" %}{% block declarations %}<h1>Loan Agreement and Disclosures</h1>
+<div class="cols" style="margin-bottom:12px"><div class="box">{{ p.kv("lender") }}{{ p.kv("borrower") }}<div class="muted">Agreement date: {{ p.show_date(p.c("signed")) }}</div></div>
+<div class="box">{{ p.kv("loan_amount") }}{{ p.kv("apr") }}{{ p.kv("term_months") }}</div></div>
+<div class="box" style="margin-bottom:12px">{{ p.kv("monthly_payment") }}{{ p.kv("first_payment_date") }}<div class="kv"><span class="k">Total of payments</span> {{ p.m(p.x("total")) }}</div><div class="kv"><span class="k">Late fee</span> {{ p.m(p.x("late_fee")) }}</div></div>{% endblock %}

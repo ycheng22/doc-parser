@@ -1,0 +1,37 @@
+id: transaction_export
+version: 1
+title: Transaction export
+keywords: [transaction export, exported transactions, download, transaction history, date range]
+fields:
+  - name: account_last4
+    type: text
+    question: What are the last four digits of the account number (digits only)?
+    labels: [Account, Account number, Account ending in]
+    pattern: '(\d{4})\s*$'
+  - name: period_start
+    type: date
+    question: What is the first day of the exported date range?
+    labels: [From, Start date, Period start]
+  - name: period_end
+    type: date
+    question: What is the last day of the exported date range?
+    labels: [To, End date, Period end]
+  - name: transactions
+    type: table
+    question: List every transaction in order. Money out is negative, money in is positive.
+    labels: [Transactions, Activity]
+    columns:
+      - {name: date, type: date, labels: [Date, Transaction date, Posting date, Posted, Posted date]}
+      - {name: description, type: text, labels: [Description, Details, Payee, Memo]}
+      - name: amount
+        type: money
+        labels: [Amount]
+        out_labels: [Debit, Withdrawal, Money out]
+        in_labels: [Credit, Deposit, Money in]
+checks:
+  - use: date_order
+    args: {dates: [period_start, period_end]}
+  - use: dates_within
+    args: {dates: transactions.date, start: period_start, end: period_end}
+  - use: no_duplicates
+    args: {rows: transactions}

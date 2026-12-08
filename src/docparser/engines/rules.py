@@ -9,6 +9,14 @@ the notes say why each was proposed.
 
 On OCR text a label may carry one misread letter ("Tolal withheld"): when no label matches a cell exactly, a label of
 six or more letters matches its first words with one edit. Native text matches exactly, as before.
+
+Forms drawn as a grid of numbered boxes (a W-2) print a box number before each caption ("1 Wages, tips, other
+compensation"), sometimes wrapped onto two lines, with the value above or below it inside the box. A box number
+before a label is skipped, a caption wrapped onto the next line is joined, and the value is looked for in the same
+column up and down, past lines that print nothing there, but never past the next box's caption. When there is a value
+both above and below, both are proposed: which box it belongs to depends on the form's drawing, so the schema's
+checks choose, or the field stays in conflict. A bare one- or two-digit number is never a money value: it is a box
+number or a count.
 """
 
 import re
@@ -50,6 +58,12 @@ OTHER_SECTION = re.compile(
     r"\b(savings account|linked|last year|contributions|not deducted|not from your pay)\b",
     re.IGNORECASE,
 )
+BOX_MARK = r"(?:\d{1,2}[a-z]?|[a-f]|[B-F])"  # a box number or letter ("A" is left out: it starts sentences)
+BOX = re.compile(rf"^{BOX_MARK}\s+(?=[A-Za-z])")  # a box number before its caption, in one cell
+BOX_CELL = re.compile(rf"^{BOX_MARK}$")  # a box number printed as a cell of its own
+BOX_LINES = 3  # lines a box value may lie from its caption, counting lines that print nothing in its column
+BOX_GAP = 4.0  # and how far, in caption heights
+BARE = re.compile(r"\d{1,2}")  # a box number or a count, never a money value
 
 
 def _typed(line_text: str) -> bool:
@@ -97,17 +111,35 @@ def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
             run.notes.append("rules: section about another account or period skipped")
             continue
         for i, cell in enumerate(line.cells):
-            found = (
-                None if cell.id in headers else _at_start(cell.text, labels, fuzzy=cell.origin is Origin.ocr)
-            )  # a column header names a column
+            fuzzy = cell.origin is Origin.ocr
+            found = None if cell.id in headers else _at_start(cell.text, labels, fuzzy=fuzzy)
+            # a column header names a column
+            caption, below_from = [cell], n
+            if found is None and cell.id not in headers and BOX.match(cell.text):
+                wrapped = _wrapped(layout, n, cell)
+                if wrapped is not None:
+                    joined = _at_start(f"{cell.text} {wrapped[1].text}", labels, fuzzy=fuzzy)
+                    if joined is not None and not joined[2]:  # the whole caption, nothing after it
+                        found, caption, below_from = joined, [cell, wrapped[1]], wrapped[0]
             if found:
                 label, field, rest = found
                 if field.type is FieldType.text and cell.id in in_rows:
                     continue  # a name is not read from inside a table's rows
-                made = _anchored(field, labels, layout, n, i, rest, header_of, run.notes)
-                if made:
-                    value, value_cell, how = made
-                    run.candidates.append(candidate(Engine.rules, field, value, [cell, value_cell]))
+                boxed = bool(BOX.match(cell.text)) or (i > 0 and bool(BOX_CELL.match(line.cells[i - 1].text)))
+                made = _anchored(
+                    field,
+                    labels,
+                    layout,
+                    n,
+                    i,
+                    rest,
+                    header_of,
+                    run.notes,
+                    boxed=boxed,
+                    below_from=below_from,
+                )
+                for value, value_cell, how in made:
+                    run.candidates.append(candidate(Engine.rules, field, value, [*caption, value_cell]))
                     run.notes.append(f"rules: {field.name} {how}")
             elif not INSTRUCTIONS.search(cell.text):
                 for field, value in _in_sentence(cell.text, labels):
@@ -131,6 +163,7 @@ def _pattern(label: str) -> re.Pattern[str]:
 def _at_start(
     text: str, labels: list[tuple[str, FieldSpec]], *, fuzzy: bool = False
 ) -> tuple[str, FieldSpec, str] | None:
+    text = BOX.sub("", text, count=1)  # "2 Federal income tax withheld": the box number is not the label
     for label, field in labels:
         match = _pattern(label).search(text)
         if match:
@@ -208,7 +241,10 @@ def _value(field: FieldSpec, text: str, labels: list[tuple[str, FieldSpec]]) -> 
         return read_text(field, text)
     tokens = text.split()
     for size in range(min(5, len(tokens)), 0, -1):
-        value = read_text(field, " ".join(tokens[:size]))
+        printed = " ".join(tokens[:size])
+        if field.type is FieldType.money and BARE.fullmatch(printed):
+            continue  # "2" beside a caption is a box number, not $2.00
+        value = read_text(field, printed)
         if value is not None:
             return value
     return None
@@ -272,18 +308,26 @@ def _anchored(
     rest: str,
     header_of: dict[str, str],
     notes: list[str],
-) -> tuple[str, Block, str] | None:
+    *,
+    boxed: bool = False,
+    below_from: int | None = None,
+) -> list[tuple[str, Block, str]]:
+    """The value of a label: [(value, its cell, how it was found)]; two for a box caption with a value both above
+    and below it, none when nothing reads as the field's type."""
     line = layout.lines[n]
     cell = line.cells[i]
     own = " ".join(field.labels)
-    connector = field.type is FieldType.text and re.fullmatch(r"[a-z]+( [a-z]+){0,2}", rest)
+    connector = field.type is FieldType.text and (
+        re.fullmatch(r"[a-z]+( [a-z]+){0,2}", rest)
+        or (boxed and re.fullmatch(r",?\s*[a-z][A-Za-z ,]*", rest))
+    )
     if connector:
-        rest = ""  # "Pay to the order of": the label runs on, and the name follows
+        rest = ""  # "Pay to the order of", "Employer's name, address, and ZIP code": the caption runs on
     elif rest:
         value = _value(field, rest + _continuation(layout, n, cell, field, rest, labels), labels)
         if value is None:
             value = _value(field, rest, labels)
-        return (value, cell, "same_line") if value is not None else None
+        return [(value, cell, "same_line")] if value is not None else []
     for right in line.cells[i + 1 :]:
         if _is_label(right.text, labels):
             break
@@ -292,10 +336,22 @@ def _anchored(
             continue  # a year-to-date or pending column
         value = _value(field, right.text, labels)
         if value is not None:
-            return value, right, "right_of_label"
+            return [(value, right, "right_of_label")]
         break
+    if connector and not boxed:
+        return []
+    if boxed and line.positioned:  # a caption line holds other captions: each box is read in its own column
+        found = []
+        for step, start in ((1, n if below_from is None else below_from), (-1, n)):
+            hit = _in_box(field, labels, layout, start, cell, step)
+            if hit is not None and all(hit[0] != v for v, _, _ in found):
+                found.append(hit)
+        if found:
+            return found
+        notes.append(f"rules: {field.name} box caption found, no value in its box")
+        return []
     if connector:
-        return None
+        return []
     label_line_has_values = any(
         _value(field, c.text, labels) is not None for c in line.cells if c is not cell
     )
@@ -313,12 +369,51 @@ def _anchored(
         for option in options[:1]:
             value = _value(field, option.text, labels)
             if value is not None:
-                return value, option, how
+                return [(value, option, how)]
     if len(line.cells) == 2 and i == 1:
         value = _value(field, line.cells[0].text, labels)
         if value is not None:
-            return value, line.cells[0], "left_of_label"
+            return [(value, line.cells[0], "left_of_label")]
     notes.append(f"rules: {field.name} label found, no value beside it")
+    return []
+
+
+def _wrapped(layout: Layout, n: int, cell: Block) -> tuple[int, Block] | None:
+    """The rest of a box caption wrapped onto the next line: lower-case words starting where the caption starts."""
+    m = _near(layout, n, 1)
+    if m is None or not layout.lines[n].positioned:
+        return None
+    for other in layout.lines[m].cells:
+        if abs(other.location.x0 - cell.location.x0) < 0.01 and re.fullmatch(r"[a-z][a-z ,.'-]*", other.text):
+            return m, other
+    return None
+
+
+def _in_box(
+    field: FieldSpec, labels: list[tuple[str, FieldSpec]], layout: Layout, start: int, cell: Block, step: int
+) -> tuple[str, Block, str] | None:
+    """The value under (step 1) or over (step -1) a box caption, in its column: the first cell that overlaps it on
+    a nearby line, past lines that print nothing there; another caption ends the search."""
+    here = layout.lines[start]
+    height = max(here.bottom - here.top, 0.005)
+    m = start
+    for _ in range(BOX_LINES):
+        m += step
+        if not 0 <= m < len(layout.lines):
+            return None
+        other = layout.lines[m]
+        gap = other.top - here.bottom if step > 0 else here.top - other.bottom
+        if other.page != here.page or gap > BOX_GAP * height:
+            return None
+        options = [c for c in other.cells if _overlaps(c, cell)]
+        if not options:
+            continue
+        if _is_label(options[0].text, labels):
+            return None  # the next box's caption
+        value = _value(field, options[0].text, labels)
+        return (
+            (value, options[0], "below_in_box" if step > 0 else "above_in_box") if value is not None else None
+        )
     return None
 
 

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}{% block body %}{% for rows in p.pages("transactions", 26) %}<section class="page mono">
+{% if loop.first %}<div class="c"><b>{{ p.v("issuer") }}</b></div><p>Dear {{ p.c("holder") }},</p>
+<p>Here is the statement for your card ending {{ p.v("account_last4") }}, for {{ p.v("period_start") }} to {{ p.v("period_end") }}.
+{% if p.has("previous_balance") %}You started the period owing {{ p.v("previous_balance") }}.{% endif %} You now owe {{ p.v("new_balance") }}.
+{% if p.has("minimum_payment") %}Please pay at least {{ p.v("minimum_payment") }}{% else %}Please make a payment{% endif %} by {{ p.v("payment_due_date") }}.
+{% if p.has("purchase_apr") %}The rate on purchases is {{ p.v("purchase_apr") }} a year.{% endif %} Your credit limit is {{ p.m(p.x("credit_limit")) }}.</p>{% endif %}<hr>
+{% for n in rows %}<div class="lead">{{ p.cell("transactions", n, "date") }} &nbsp; {{ p.cell("transactions", n, "description") }}<i></i>{{ p.cell("transactions", n, "amount") }}</div>{% endfor %}<hr>
+{% if loop.last %}{{ p.note("promo_rate_ending") }}{{ p.injection() }}{% endif %}</section>{% endfor %}{% endblock %}

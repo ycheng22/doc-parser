@@ -1,5 +1,6 @@
 """Turn true values into HTML. Every printed value carries data-field, so its box can be measured."""
 
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -70,6 +71,8 @@ class Printer:
     def show(self, field_type: FieldType, value: str) -> str:
         if field_type is FieldType.money:
             return self.show_money(value)
+        if field_type is FieldType.percent:
+            return f"{value}%"
         return self.show_date(value) if field_type is FieldType.date else value
 
     def has(self, field: str) -> bool:
@@ -136,6 +139,38 @@ class Printer:
         if text := self.doc.notes.get("injection_hidden"):
             parts.append(Markup('<p style="color:#fff;font-size:5px;margin:0">{}</p>').format(text))
         return Markup("").join(parts)
+
+    def others(self) -> Markup:
+        """Notes that answer nothing and are not injections, such as an offer or a payment option, as paragraphs."""
+        skip = {f.name for f in self.schema.fields if f.type is FieldType.yes_no}
+        skip |= {"injection_visible", "injection_hidden"}
+        return Markup("").join(
+            Markup('<p class="note">{}</p>').format(text)
+            for key, text in self.doc.notes.items()
+            if key not in skip
+        )
+
+    def clauses(self, page: int) -> Markup:
+        """A policy page's clauses in reading order (notes named p<page>_<n>); the clause that answers a yes/no field
+        is printed on the page named by context["<field>_page"] and carries its marker."""
+        answers = {f.name for f in self.schema.fields if f.type is FieldType.yes_no}
+        out = []
+        for key, text in self.doc.notes.items():
+            numbered = re.fullmatch(r"p(\d+)_\d+", key)
+            if key in answers:
+                where = int(self.doc.context.get(f"{key}_page") or self.doc.context["flood_page"])
+            elif numbered:
+                where = int(numbered.group(1))
+            else:
+                continue
+            if where != page:
+                continue
+            heading, _, body = text.partition(". ")
+            inner = Markup("<b>{}.</b> {}").format(heading, body)
+            if key in answers:
+                inner = Markup('<span data-field="{}">{}</span>').format(key, inner)
+            out.append(Markup('<p class="clause">{}</p>').format(inner))
+        return Markup("").join(out)
 
     def c(self, key: str) -> str:
         return self.doc.context[key]

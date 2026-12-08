@@ -1,0 +1,67 @@
+id: credit_card_statement
+version: 1
+title: Credit card statement
+keywords: [credit card, card statement, minimum payment, payment due date, new balance, purchase apr, credit limit, available credit, payments and credits, purchases and fees, interest charge, card ending in]
+fields:
+  - name: issuer
+    type: text
+    question: Which company issued the credit card?
+    labels: [Issuer, Card issuer, Issued by]
+    required: true
+  - name: account_last4
+    type: text
+    question: What are the last four digits of the card account number (digits only)?
+    labels: [Account ending in, Card ending in, Account number]
+    pattern: '(\d{4})'
+  - name: period_start
+    type: date
+    question: What is the first day of the billing period?
+    labels: [Opening date, Statement from, Period start]
+  - name: period_end
+    type: date
+    question: What is the last day of the billing period (the closing date)?
+    labels: [Closing date, Statement closing date, Period end]
+  - name: previous_balance
+    type: money
+    question: What was the balance at the start of the billing period?
+    labels: [Previous balance, Prior balance, Starting balance]
+  - name: new_balance
+    type: money
+    question: What is the new balance at the end of the billing period?
+    labels: [New balance, Statement balance, Ending balance]
+    required: true
+  - name: minimum_payment
+    type: money
+    question: What is the minimum payment due?
+    labels: [Minimum payment due, Minimum payment, Minimum amount due]
+    must_not_miss: true
+  - name: payment_due_date
+    type: date
+    question: By what date must the payment be made?
+    labels: [Payment due date, Due date, Pay by]
+    must_not_miss: true
+  - name: purchase_apr
+    type: percent
+    question: What is the annual percentage rate (APR) for purchases?
+    labels: [Purchase APR, APR for purchases, Annual percentage rate]
+  - name: transactions
+    type: table
+    question: List every transaction in order. Charges are positive; payments and credits are negative.
+    labels: [Transactions, Account activity, Activity]
+    columns:
+      - {name: date, type: date, labels: [Date, Transaction date, Trans date, Post date, Posting date, Posted]}
+      - {name: description, type: text, labels: [Description, Merchant, Details]}
+      - name: amount
+        type: money
+        labels: [Amount]
+        out_labels: [Payments, Credits, Payments and credits, Payments & credits]
+        in_labels: [Charges, Purchases, Purchases and charges]
+  - name: promo_rate_ending
+    type: yes_no
+    question: Does a promotional or introductory rate end within the next two billing periods? A promotion that already ended does not count. UNKNOWN if the statement does not say.
+    semantic: true
+checks:
+  - use: balance_equals
+    args: {opening: previous_balance, changes: transactions.amount, closing: new_balance}
+  - use: date_order
+    args: {dates: [period_start, period_end, payment_due_date]}

@@ -1,0 +1,58 @@
+id: tax_form
+version: 1
+title: Tax form W-2
+keywords: [w-2, wage and tax statement, employer identification number, social security wages, medicare wages, federal income tax withheld]
+fields:
+  - name: tax_year
+    type: number
+    question: For which tax year is this form (a four-digit year)?
+    labels: [Tax year, Wage and Tax Statement]
+    pattern: '((?:19|20)\d{2})'
+    required: true
+  - name: employer
+    type: text
+    question: Which employer paid the wages (the employer's name in box c)?
+    labels: [Employer's name, Employer name]
+    required: true
+  - name: employee
+    type: text
+    question: Who is the employee (the employee's name in box e)?
+    labels: [Employee's name, Employee name]
+    required: true
+  - name: employer_ein
+    type: text
+    question: What is the employer identification number (EIN, two digits, a hyphen, seven digits)?
+    labels: [Employer identification number, EIN]
+    pattern: '(\d{2}-\d{7})'
+  - name: wages
+    type: money
+    question: What are the wages, tips and other compensation (box 1)?
+    labels: ["Wages, tips, other compensation", Wages tips and other pay]
+    required: true
+  - name: federal_withheld
+    type: money
+    question: What is the federal income tax withheld (box 2)?
+    labels: [Federal income tax withheld, Federal tax withheld]
+  - name: ss_wages
+    type: money
+    question: What are the Social Security wages (box 3)?
+    labels: [Social security wages, Social security earnings]
+  - name: ss_tax
+    type: money
+    question: What is the Social Security tax withheld (box 4)?
+    labels: [Social security tax withheld, Social security tax]
+  - name: medicare_wages
+    type: money
+    question: What are the Medicare wages and tips (box 5)?
+    labels: [Medicare wages and tips, Medicare earnings]
+  - name: medicare_tax
+    type: money
+    question: What is the Medicare tax withheld (box 6)?
+    labels: [Medicare tax withheld, Medicare tax]
+checks:
+  - use: rate_of
+    args: {base: ss_wages, part: ss_tax}
+    constants: {rate: "6.2"}
+  - use: rate_of
+    args: {base: medicare_wages, part: medicare_tax}
+    constants: {rate: "1.45"}

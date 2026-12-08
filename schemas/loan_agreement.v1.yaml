@@ -1,0 +1,50 @@
+id: loan_agreement
+version: 1
+title: Loan agreement
+keywords: [loan agreement, lender, borrower, annual percentage rate, promissory, monthly payment, loan amount, finance charge]
+fields:
+  - name: lender
+    type: text
+    question: Which lender made the loan?
+    labels: [Lender, Creditor, Loan provider]
+    required: true
+  - name: borrower
+    type: text
+    question: Who is the borrower?
+    labels: [Borrower, Borrower name, Applicant]
+  - name: loan_amount
+    type: money
+    question: How much money is being lent?
+    labels: [Loan amount, Principal, Amount borrowed]
+    required: true
+  - name: apr
+    type: percent
+    question: What is the annual percentage rate?
+    labels: [Annual percentage rate, APR, Interest rate]
+    required: true
+  - name: term_months
+    type: number
+    question: For how many months is the loan?
+    labels: [Term in months, Loan term in months, Number of monthly payments]
+  - name: monthly_payment
+    type: money
+    question: What is the amount of each monthly payment?
+    labels: [Monthly payment, Payment amount, Amount of each payment]
+    required: true
+  - name: first_payment_date
+    type: date
+    question: On what date is the first payment due?
+    labels: [First payment due, First payment date, Payments begin]
+  - name: prepayment_penalty
+    type: yes_no
+    labels: [Prepayment, Prepayment fee, Early payoff]
+    question: Is there a penalty or fee for paying the loan off early? NO if the loan may be prepaid without a fee. UNKNOWN if the agreement does not say.
+    semantic: true
+  - name: variable_rate
+    type: yes_no
+    labels: [Variable rate, Rate adjustment, Adjustable rate, Fixed rate]
+    question: Can the interest rate change after the loan is made for a reason other than missed payments? NO if the rate is fixed or may change only after missed payments. UNKNOWN if the agreement does not say.
+    semantic: true
+checks:
+  - use: amortization
+    args: {principal: loan_amount, rate: apr, months: term_months, payment: monthly_payment}

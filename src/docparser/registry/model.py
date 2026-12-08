@@ -2,22 +2,16 @@
 
 import re
 from collections import Counter
+from decimal import Decimal, InvalidOperation
+from typing import Literal
 
 from pydantic import model_validator
 
+from docparser.checks.signatures import REQUIRED, problems
 from docparser.contracts.base import Model
 from docparser.contracts.values import FieldType
 
-CHECK_NAMES = {
-    "sum_equals",
-    "difference_equals",
-    "balance_equals",
-    "date_order",
-    "amortization",
-    "rate_of",
-    "date_offset",
-    "no_duplicates",
-}
+CHECK_NAMES = set(REQUIRED)
 
 
 class ColumnSpec(Model):
@@ -45,6 +39,7 @@ class FieldSpec(Model):
     required: bool = False
     must_not_miss: bool = False
     semantic: bool = False
+    custom: bool = False
     columns: list[ColumnSpec] = []
 
     @model_validator(mode="after")
@@ -67,6 +62,20 @@ class FieldSpec(Model):
 class CheckSpec(Model):
     use: str
     args: dict[str, str | list[str]]
+    constants: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _constants(self) -> "CheckSpec":
+        for name, text in self.constants.items():
+            if name in self.args:
+                raise ValueError(f"check '{self.use}': constant '{name}' collides with an argument")
+            try:
+                number = Decimal(text)
+            except InvalidOperation as error:
+                raise ValueError(f"check '{self.use}': constant '{name}' is not a decimal") from error
+            if not number.is_finite():  # "Infinity" and "NaN" parse, but no check can use them
+                raise ValueError(f"check '{self.use}': constant '{name}' is not a finite number")
+        return self
 
 
 class DocSchema(Model):
@@ -76,6 +85,7 @@ class DocSchema(Model):
     keywords: list[str]
     fields: list[FieldSpec]
     checks: list[CheckSpec] = []
+    origin: Literal["registry", "draft", "approved"] = "registry"
 
     @property
     def key(self) -> str:
@@ -92,12 +102,14 @@ class DocSchema(Model):
             for name, count in Counter(names).items():
                 if count > 1:
                     raise ValueError(f"'{name}' appears twice in {owner}")
-        known = {f.name for f in self.fields} | {f"{f.name}.{c.name}" for f in self.fields for c in f.columns}
+        types = reference_types(self.fields)
         for check in self.checks:
-            if check.use not in CHECK_NAMES:
-                raise ValueError(f"unknown check '{check.use}'")
-            for value in check.args.values():
-                for reference in [value] if isinstance(value, str) else value:
-                    if reference not in known:
-                        raise ValueError(f"check '{check.use}' names unknown field '{reference}'")
+            if found := problems(check.use, check.args, check.constants, types):
+                raise ValueError(found[0])  # a check that could fail at run time for want of an input
         return self
+
+
+def reference_types(fields: list[FieldSpec]) -> dict[str, str]:
+    """What each name a check may use refers to: "field" -> its type, "table.column" -> the column's type."""
+    found = {f.name: f.type.value for f in fields}
+    return found | {f"{f.name}.{c.name}": c.type.value for f in fields for c in f.columns}

@@ -1,0 +1,49 @@
+id: bill
+version: 1
+title: Bill or invoice
+keywords: [bill, invoice, amount due, due date, invoice number, autopay, billing, late fee, customer account, pay online]
+fields:
+  - name: vendor
+    type: text
+    question: Which company or business issued the bill?
+    labels: [Vendor, Billed by, Service provider]
+    required: true
+  - name: invoice_number
+    type: text
+    question: What is the invoice or bill number?
+    labels: [Invoice number, Invoice no., Bill number]
+  - name: issue_date
+    type: date
+    question: On what date was the bill issued?
+    labels: [Invoice date, Issue date, Bill date]
+  - name: due_date
+    type: date
+    question: By what date must the bill be paid?
+    labels: [Due date, Payment due, Pay by]
+    must_not_miss: true
+  - name: lines
+    type: table
+    question: List every charge on the bill, with its description and amount.
+    labels: [Charges, Line items, Services]
+    columns:
+      - {name: description, type: text, labels: [Description, Service, Item]}
+      - {name: amount, type: money, labels: [Amount, Charge, Line total]}
+  - name: tax
+    type: money
+    question: How much tax was charged?
+    labels: [Tax, Sales tax, Tax amount]
+  - name: amount_due
+    type: money
+    question: What is the total amount due on this bill?
+    labels: [Amount due, Total due, Balance due]
+    required: true
+    must_not_miss: true
+  - name: autopay
+    type: yes_no
+    question: Will this bill be paid automatically from an account on file? UNKNOWN if the bill does not say.
+    semantic: true
+checks:
+  - use: sum_equals
+    args: {parts: [lines.amount, tax], total: amount_due, zero_if_absent: [tax]}
+  - use: date_order
+    args: {dates: [issue_date, due_date]}

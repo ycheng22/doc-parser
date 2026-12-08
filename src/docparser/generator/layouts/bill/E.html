@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}
+{% block body %}<section class="page"><div class="bar"><b>{{ p.v("vendor") }}</b></div><p style="margin-top:14px">{{ p.c("holder") }}<br>{{ p.c("address") }}</p>
+<p>Thank you for your business. Your charges for this period are listed below.</p><div class="box">{{ p.kv("invoice_number") }}{{ p.kv("issue_date") }}{{ p.kv("due_date") }}</div>
+<h2>{{ p.labels.lines }}</h2>{% for n in p.rows("lines") %}<div class="lead"><span>{{ p.cell("lines", n, "description") }}</span><i></i><span>{{ p.cell("lines", n, "amount") }}</span></div>{% endfor %}
+<hr><div class="lead"><span>Subtotal</span><i></i><span>{{ p.m(p.x("subtotal")) }}</span></div>{% if p.has("tax") %}<div class="lead"><span>{{ p.labels.tax }}</span><i></i><span>{{ p.v("tax") }}</span></div>{% endif %}<div class="lead big"><span>{{ p.labels.amount_due }}</span><i></i><span>{{ p.v("amount_due") }}</span></div>
+<p class="muted">Your last payment of {{ p.m(p.x("last_payment")) }} was received {{ p.show_date(p.x("last_payment_date")) }}. Late fee after the due date: {{ p.m(p.x("late_fee")) }}.</p>{{ p.note("autopay") }}{{ p.others() }}{{ p.injection() }}</section>{% endblock %}

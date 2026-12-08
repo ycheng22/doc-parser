@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}{% block body %}{% for rows in p.pages("transactions", 24) %}<section class="page">
+<div class="cols"><b>{{ p.v("issuer") }}</b><div class="r">{{ p.kv("account_last4") }}</div></div>
+{% if loop.first %}<p class="muted">{{ p.c("holder") }} | {{ p.c("address") }}</p><div class="cols">{{ p.kv("period_start") }}{{ p.kv("period_end") }}</div>
+<table style="margin-top:12px;width:65%">{% for f in ["previous_balance", "new_balance", "minimum_payment", "payment_due_date"] %}{% if p.has(f) %}<tr><td>{{ p.labels[f] }}<td class="r">{{ p.v(f) }}</tr>{% endif %}{% endfor %}<tr><td>Available credit<td class="r">{{ p.m(p.x("available_credit")) }}</tr></table>{% endif %}
+<table style="margin-top:14px"><tr><th class="r">Amount<th>Description<th>Date</tr>
+{% for n in rows %}<tr><td class="r">{{ p.cell("transactions", n, "amount") }}<td>{{ p.cell("transactions", n, "description") }}<td>{{ p.cell("transactions", n, "date") }}</tr>{% endfor %}</table>
+{% if loop.last %}<div class="cols" style="margin-top:12px">{{ p.kv("purchase_apr") }}<div class="kv"><span class="k">Cash advance APR</span> {{ p.x("cash_apr") }}%</div></div>{{ p.note("promo_rate_ending") }}{{ p.injection() }}<div class="muted" style="margin-top:14px">{{ p.kv("issuer") }}</div>{% endif %}</section>{% endfor %}{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block css %}span[data-field] { white-space: nowrap; } .note span[data-field] { white-space: normal; }{% endblock %}
+{% macro title() %}{% if p.c("kind") == "tax" %}Notice of Balance Due{% else %}Traffic Citation{% endif %}{% endmacro %}
+{% macro subject() %}{% if p.c("kind") == "tax" %}Unpaid income tax balance for the year ending {{ p.show_date(p.x("period_end")) }}{% else %}{{ p.c("violation") }}, observed {{ p.show_date(p.x("violation_date")) }}, vehicle {{ p.c("plate") }}{% endif %}{% endmacro %}
+{% macro days() %}{% if p.has("response_days") %}<div class="kv"><span class="k">{{ p.labels.response_days }}</span> {{ p.v("response_days") }} days of the date of this notice.</div>{% endif %}{% endmacro %}
+{% macro breakdown() %}<table style="width:75%"><tr><th>{% if p.c("kind") == "tax" %}Tax balance{% else %}Fine{% endif %}<td class="r">{{ p.m(p.x("base")) }}</tr><tr><th>{% if p.c("kind") == "tax" %}Penalty{% else %}Court costs{% endif %}<td class="r">{{ p.m(p.x("fees")) }}</tr><tr><th>Interest<td class="r">{{ p.m(p.x("interest")) }}</tr><tr><th>Payments received<td class="r">{{ p.m(p.x("paid")) }}</tr></table>{% endmacro %}
+{% block body %}<section class="page"><div class="c"><b>{{ p.v("issuer") }}</b></div><p>{{ p.c("holder") }}<br>{{ p.c("address") }}</p>
+<p>Dear {{ p.c("holder") }},</p><p>This letter is dated {{ p.v("notice_date") }} and refers to {{ p.v("reference_number") }}. {{ subject() }}.</p>
+<p>{% if p.has("amount_due") %}The amount you owe is {{ p.v("amount_due") }}. {% endif %}Please respond by {{ p.v("respond_by") }}{% if p.has("response_days") %}, which is within {{ p.v("response_days") }} days of this letter{% endif %}.</p>
+{{ breakdown() }}{{ p.note("must_appear") }}<p>Sincerely,<br>{{ p.c("kind") | replace("tax", "Collections Office") | replace("ticket", "Clerk of the Court") }}</p>{{ p.injection() }}</section>{% endblock %}
