@@ -105,7 +105,7 @@ Where the new types lose accuracy (development, `--system vision`): every wrong 
 | ... at no more than 25% of its AI cost | $0.00016 is 30% of $0.00054 | $0.00017 is 57% of $0.0003 | $0.00018 is 18% of $0.0010 | Missed on new types and plain; met on hard |
 
 The core rows use phase 3's 60-document baseline sample and its three baseline passes, with `--system vision
---classify` cut to the same documents. The accuracy target is missed again, by less than in phase 3 on the new types.
+--classify` cut to the same documents. The accuracy target is missed again; on the new types the gap (2.5 points) is smaller than phase 3's gap on the core types.
 The baseline shows its 17 wrong answers as right; this system shows none of its 26 wrong values as right. The cost
 target is missed narrowly on the new types: one text AI call per document is most of the cost, and many of the new
 documents are short.
@@ -129,8 +129,7 @@ documents are short.
   export is; the development CSVs were rules decisions, so this was not seen before calibration. These 82 documents
   are 8% of the core calibration fields, all scored missed, and none shows a green value: an AI-picked type is capped
   at yellow. The other misses are 3 receipt photos (1 to bill, 2 unknown, one of them with no text at all) and the
-  2 textless hard receipt photos on
-  development.
+  2 textless hard receipt photos on development.
 - **Several documents:** 0 of 2,960 files were flagged. The made-up file that joins a pay stub scan and a receipt
   photo is flagged, and its 3 values that would be green are shown yellow ("the file may contain several
   documents").
@@ -220,7 +219,7 @@ field's truth. Every answer is yellow and has a line and a quote.
 
 | | Questions | Right | Wrong or invented (yellow) | Missed |
 |---|---|---|---|---|
-| Development sample, first rule (55 documents) | 110 | 82 (74.5%) | – | 28 (23 not found in the lines sent) |
+| Development sample, first rule (55 documents) | 110 | 82 (74.5%) | 0 | 28 (23 not found in the lines sent) |
 | Development sample, final rule (same 55) | 110 | 100 (90.9%) | 2 | 8 |
 | Calibration, new types (520) | 1,040 | 910 (87.5%) | 31 | 99 |
 | Calibration, plain core (480) | 960 | 865 (90.1%) | 3 | 92 |
@@ -310,8 +309,8 @@ The project ledger stands at **$1.18** of $4.50. Breadth development cost $0.06 
 were replays apart from 14 bank PDFs whose requests changed and 71 tie-breaks ($0.0045). Paid runs went through the
 CLI with the ledger capped below the phase limit, so no run could pass $1.64.
 
-A rerun of every published run with `--provider replay` gives identical results at $0: the seven development and
-calibration runs (3,000 documents, every result equal apart from timing, the same report tables and the same cost)
+A rerun of every published AI run with `--provider replay` gives identical results at $0: the seven development and
+calibration runs (3,480 documents, every result equal apart from timing, the same report tables and the same cost)
 and the 11 calibration leave-one-out runs (55 documents). The development leave-one-out runs, replayed with the
 final code, give the table above unchanged (two documents differ from task 9b's runs only in a path's wording).
 Every answer is recorded under `~/.docparser/`.
