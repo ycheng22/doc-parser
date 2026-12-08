@@ -29,6 +29,10 @@ REQUIRED: dict[str, dict[str, str]] = {
 }
 OPTIONAL: dict[str, dict[str, str]] = {"sum_equals": {"zero_if_absent": "parts"}}
 CONSTANTS: dict[str, set[str]] = {"rate_of": {"rate"}}
+# constants a schema may add; left out of the AI draft's request, which offers CONSTANTS only
+OPTIONAL_CONSTANTS: dict[str, set[str]] = {"rate_of": {"skip_above"}}  # not run when the base exceeds it
+# a failing warn-only check keeps its fields at most yellow and never makes them red; it never confirms or chooses
+WARN_ONLY = {"no_duplicates"}
 LISTS = {"numbers", "dates", "parts"}
 SHOWN = {
     "number": "numeric field",
@@ -71,7 +75,8 @@ def problems(use: str, args: dict, constants: dict, types: dict[str, str]) -> li
     found += [
         f"check '{use}' needs constant '{c}'" for c in sorted(CONSTANTS.get(use, set())) if c not in constants
     ]
-    found += [f"check '{use}' has no constant '{c}'" for c in constants if c not in CONSTANTS.get(use, set())]
+    allowed = CONSTANTS.get(use, set()) | OPTIONAL_CONSTANTS.get(use, set())
+    found += [f"check '{use}' has no constant '{c}'" for c in constants if c not in allowed]
     for name, value in args.items():
         kind = wanted.get(name)
         if kind is None:

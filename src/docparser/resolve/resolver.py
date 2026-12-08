@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from docparser.checks.library import absent_parts, run_checks
+from docparser.checks.signatures import WARN_ONLY
 from docparser.contracts.candidate import Candidate, Engine
 from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin
 from docparser.contracts.result import CheckResult, Color, FieldResult, PathStep, Reason, Step
@@ -217,7 +218,8 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
     results = {}
     for spec in schema.fields:
         mine = [c for c in checks if spec.name in c.fields]
-        inputs = {f for c in mine if not c.passed for f in c.fields}
+        inputs = {f for c in mine if not c.passed and c.check not in WARN_ONLY for f in c.fields}
+        warned = any(not c.passed and c.check in WARN_ONLY for c in mine)  # at most yellow, never red
         # one reading per input, of a single value: a table reading or an assumed zero may itself be incomplete
         # and read by code or confirmed by two readings: one AI reading cannot tell a misread from a wrong document
         unambiguous = all(
@@ -269,7 +271,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
                 c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
                 for c in mine
             )
-            green = table_rule[spec.name] and pinned and not ocr_pages
+            green = table_rule[spec.name] and pinned and not ocr_pages and not warned
             color, reason = (Color.green, Reason.confirmed) if green else (Color.yellow, Reason.likely)
         if capped and color is Color.green:
             color, reason = Color.yellow, Reason.likely
@@ -347,7 +349,11 @@ def _choose(
     passing = []
     for combo in combos:
         trial = dict(chosen) | dict(zip(decidable, combo, strict=True))
-        results = run_checks(schema, trial, absent_parts(schema, trial, text))
+        results = [  # a warn-only check does not choose
+            r
+            for r in run_checks(schema, trial, absent_parts(schema, trial, text))
+            if r.check not in WARN_ONLY
+        ]
         covered = {f for r in results for f in r.fields}
         if results and all(r.passed for r in results) and set(decidable) <= covered:
             passing.append(trial)
@@ -360,6 +366,8 @@ def _choose(
 def _check_fields(schema: DocSchema) -> set[str]:
     found = set()
     for check in schema.checks:
+        if check.use in WARN_ONLY:
+            continue
         for value in check.args.values():
             for reference in [value] if isinstance(value, str) else value:
                 found.add(reference.partition(".")[0])
@@ -433,18 +441,19 @@ def _path(
 
     ocr = ocr_step(document, ocr_pages)
     if checks:
-        failed = [c.check for c in checks if not c.passed]
+        failed = [c.check for c in checks if not c.passed and c.check not in WARN_ONLY]
         status = "failed" if failed else "used"
 
+        def outcome(check: CheckResult) -> str:
+            return "passed" if check.passed else "warns" if check.check in WARN_ONLY else "failed"
+
         def readings(check: CheckResult) -> str:
-            if check.passed:
+            if check.passed or check.check in WARN_ONLY:
                 return ""
             two = all(agreement.get(f, False) for f in check.fields)
             return " (inputs confirmed by two readings)" if two else " (one reading)"
 
-        detail = "; ".join(
-            f"{c.check} {'passed' if c.passed else 'failed'}: {c.detail}{readings(c)}" for c in checks
-        )
+        detail = "; ".join(f"{c.check} {outcome(c)}: {c.detail}{readings(c)}" for c in checks)
     else:
         status, detail = "skipped", "no check covers this field, or an input was not read"
     return [

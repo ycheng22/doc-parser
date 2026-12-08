@@ -107,10 +107,18 @@ def _amortization(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
 
 
 def _rate_of(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    """part is rate% of base, within a cent or a tenth of a percent of the part, whichever is more: a year's
+    withholding is the sum of each paycheck's rounded amount. Not run when the base exceeds `skip_above` (Medicare
+    wages over 200,000 add a 0.9% tax the rate leaves out)."""
     base, part = _one(a["base"], v, z), _one(a["part"], v, z)
+    if "skip_above" in a and base > Decimal(a["skip_above"]):
+        raise _Missing(a["base"])
     rate = Decimal(a["rate"])
-    expected = _cents(base * rate / 100)
-    return part == expected, f"{rate}% of {base} is {expected}, printed {part}"
+    exact = base * rate / 100
+    tolerance = max(Decimal("0.01"), abs(exact) * Decimal("0.001"))
+    return abs(
+        part - exact
+    ) <= tolerance, f"{rate}% of {base} is {_cents(exact)} (within {_cents(tolerance)}), printed {part}"
 
 
 def _date_offset(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
@@ -141,8 +149,17 @@ def _no_duplicates(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     if not isinstance(rows, list) or not rows:
         raise _Missing(a["rows"])
     keys = [tuple(sorted(row.items())) for row in rows]
-    repeated = len(keys) - len(set(keys))
-    return repeated == 0, f"{repeated} repeated rows of {len(keys)}"
+    same: dict[tuple, list[int]] = {}
+    for number, key in enumerate(keys, 1):
+        same.setdefault(key, []).append(number)
+    groups = [numbers for numbers in same.values() if len(numbers) > 1]
+    if not groups:
+        return True, f"no repeated rows among {len(keys)}"
+
+    def shown(numbers: list[int]) -> str:
+        return "rows " + ", ".join(map(str, numbers[:-1])) + f" and {numbers[-1]}"
+
+    return False, "possible duplicate rows: " + "; ".join(map(shown, groups))
 
 
 CHECKS: dict[str, Callable[[dict, Values, frozenset[str]], tuple[bool, str]]] = {

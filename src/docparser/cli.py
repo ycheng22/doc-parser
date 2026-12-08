@@ -39,10 +39,20 @@ def schemas_approve(
     root: Path = Path("schemas"),
 ) -> None:
     """Copy a drafted schema (from ~/.docparser/drafts/) into the registry as <id>.v1.yaml with origin "approved",
-    after `schemas check` passes on the registry with it added. Its fields stay at most yellow until measured."""
+    after `schemas check` passes on the registry with it added. Prints the drafted keywords and labels for review, and
+    refuses a draft holding a word from the private word list (naming where, not the word). Its fields stay at most
+    yellow until measured."""
     from docparser.registry.draft import approve
+    from docparser.registry.loader import read_schema
 
     try:
+        drafted = read_schema(draft)
+        typer.echo(f"keywords: {', '.join(drafted.keywords)}")
+        for field in drafted.fields:
+            typer.echo(f"{field.name} labels: {', '.join(field.labels)}")
+            for column in field.columns:
+                shown = [*column.labels, *column.out_labels, *column.in_labels]
+                typer.echo(f"{field.name}.{column.name} labels: {', '.join(shown)}")
         path = approve(draft, id, root)
     except SchemaError as error:
         typer.echo(str(error), err=True)

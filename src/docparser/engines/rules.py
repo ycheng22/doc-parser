@@ -58,9 +58,11 @@ OTHER_SECTION = re.compile(
     r"\b(savings account|linked|last year|contributions|not deducted|not from your pay)\b",
     re.IGNORECASE,
 )
-BOX_MARK = r"(?:\d{1,2}[a-z]?|[a-f]|[B-F])"  # a box number or letter ("A" is left out: it starts sentences)
-BOX = re.compile(rf"^{BOX_MARK}\s+(?=[A-Za-z])")  # a box number before its caption, in one cell
-BOX_CELL = re.compile(rf"^{BOX_MARK}$")  # a box number printed as a cell of its own
+# a box number before its caption, in one cell: one or two digits with at most one letter ("12a"), one capital
+# letter and a space or a period ("B Employer"), or a W-2's lower-case box letter a to f before a capitalised caption
+# ("c Employer's name"). The article before a lower-case word ("a monthly payment of ...") is never a box mark.
+BOX = re.compile(r"^(?:\d{1,2}[a-z]?\s+|[A-Z](?:\s+|\.\s*)|[a-f]\s+(?=[A-Z]))(?=[A-Za-z])")
+BOX_CELL = re.compile(r"^(?:\d{1,2}[a-z]?|[a-f]|[B-F])$")  # a box number or letter as a cell of its own
 BOX_LINES = 3  # lines a box value may lie from its caption, counting lines that print nothing in its column
 BOX_GAP = 4.0  # and how far, in caption heights
 BARE = re.compile(r"\d{1,2}")  # a box number or a count, never a money value
@@ -141,7 +143,9 @@ def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
                 for value, value_cell, how in made:
                     run.candidates.append(candidate(Engine.rules, field, value, [*caption, value_cell]))
                     run.notes.append(f"rules: {field.name} {how}")
-            elif not INSTRUCTIONS.search(cell.text):
+                if made or not BOX.match(cell.text):
+                    continue  # a cell whose mark was stripped and gave nothing may still be a sentence
+            if not INSTRUCTIONS.search(cell.text):
                 for field, value in _in_sentence(cell.text, labels):
                     sentences.append(candidate(Engine.rules, field, value, [cell]))
     anchored = {c.field for c in run.candidates}

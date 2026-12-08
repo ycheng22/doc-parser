@@ -9,11 +9,14 @@ value does not prove the document lacks it.
 - red, may_be_misread: a check fails and an input was read by OCR; one reading of the print cannot tell a
   misread from a document that does not add up
 - no colour: not read
+A failing warn-only check (no_duplicates: a charge may truly post twice) never makes a field red: it holds the field
+at most yellow.
 A document with any page that needs OCR never gets green from a check: an input may be on that page. A check whose
 inputs lie on a page OCR read with low scores confirms nothing, and a table read by OCR is never green: a sum
 confirms its amounts, not the descriptions beside them.
 """
 
+from docparser.checks.signatures import WARN_ONLY
 from docparser.contracts.result import CheckResult, Color, Reason
 
 
@@ -30,7 +33,8 @@ def color_for(
 ) -> tuple[Color | None, Reason | None]:
     if not read:
         return None, None
-    failing = [c for c in checks if not c.passed]
+    failing = [c for c in checks if not c.passed and c.check not in WARN_ONLY]
+    warned = any(not c.passed and c.check in WARN_ONLY for c in checks)
     if failing:
         if inputs_on_ocr:
             return Color.red, Reason.may_be_misread
@@ -41,6 +45,6 @@ def color_for(
         return Color.red, Reason.readings_disagree
     if settled:
         return Color.yellow, Reason.likely
-    if confirming and not needs_ocr:
+    if confirming and not needs_ocr and not warned:
         return Color.green, Reason.confirmed
     return Color.yellow, Reason.likely
