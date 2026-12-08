@@ -49,6 +49,9 @@ class CheckResult(Model):
     passed: bool
     detail: str
     fields: list[str] = []  # the fields whose values the check covered
+    exact: bool = (
+        True  # False for a pass only inside a check's tolerance (rate_of): it never confirms a value
+    )
 
 
 class Confidence(Model):

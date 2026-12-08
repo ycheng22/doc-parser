@@ -109,7 +109,8 @@ def _amortization(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
 def _rate_of(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     """part is rate% of base, within a cent or a tenth of a percent of the part, whichever is more: a year's
     withholding is the sum of each paycheck's rounded amount. Not run when the base exceeds `skip_above` (Medicare
-    wages over 200,000 add a 0.9% tax the rate leaves out)."""
+    wages over 200,000 add a 0.9% tax the rate leaves out). A pass only inside that tolerance is not exact
+    (`_rate_of_exact`): it is never red, and it confirms nothing."""
     base, part = _one(a["base"], v, z), _one(a["part"], v, z)
     if "skip_above" in a and base > Decimal(a["skip_above"]):
         raise _Missing(a["base"])
@@ -119,6 +120,12 @@ def _rate_of(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     return abs(
         part - exact
     ) <= tolerance, f"{rate}% of {base} is {_cents(exact)} (within {_cents(tolerance)}), printed {part}"
+
+
+def _rate_of_exact(a: dict, v: Values, z: frozenset[str]) -> bool:
+    """part is within a cent of rate% of base, rounded to cents."""
+    base, part = _one(a["base"], v, z), _one(a["part"], v, z)
+    return abs(part - _cents(base * Decimal(a["rate"]) / 100)) <= Decimal("0.01")
 
 
 def _date_offset(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
@@ -173,6 +180,8 @@ CHECKS: dict[str, Callable[[dict, Values, frozenset[str]], tuple[bool, str]]] = 
     "dates_within": _dates_within,
     "no_duplicates": _no_duplicates,
 }
+# checks whose pass may be tolerant: whether a pass is also exact, so that it may confirm a value (green)
+EXACT: dict[str, Callable[[dict, Values, frozenset[str]], bool]] = {"rate_of": _rate_of_exact}
 
 
 def run_check(
@@ -183,10 +192,12 @@ def run_check(
     if run is None:
         return None
     try:
-        passed, detail = run({**check.args, **check.constants}, values, zero_if_absent)
+        arguments = {**check.args, **check.constants}
+        passed, detail = run(arguments, values, zero_if_absent)
+        exact = passed and (check.use not in EXACT or EXACT[check.use](arguments, values, zero_if_absent))
     except (_Missing, ArithmeticError):  # a value too large or odd to compute with (decimal or date overflow)
         return None
-    return CheckResult(check=check.use, passed=passed, detail=detail, fields=_names(check.args))
+    return CheckResult(check=check.use, passed=passed, detail=detail, fields=_names(check.args), exact=exact)
 
 
 def run_checks(

@@ -231,7 +231,11 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
         )
         # green only from an equality that pins the value, over inputs whose readings agree
         confirming = any(
-            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+            c.passed
+            and c.exact
+            and c.check in EQUALITIES
+            and not set(c.fields) & (conflict | on_low)
+            and pins(c)
             for c in mine
         ) and not (
             spec.type is FieldType.table and spec.name in on_ocr
@@ -268,7 +272,11 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             # vision and OCR read the same amounts and dates: green only when every description agrees as well and
             # an equality confirms the amounts
             pinned = any(
-                c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+                c.passed
+                and c.exact
+                and c.check in EQUALITIES
+                and not set(c.fields) & (conflict | on_low)
+                and pins(c)
                 for c in mine
             )
             green = table_rule[spec.name] and pinned and not ocr_pages and not warned
