@@ -133,6 +133,17 @@ documents are short.
 - **Several documents:** 0 of 2,960 files were flagged. The made-up file that joins a pay stub scan and a receipt
   photo is flagged, and its 3 values that would be green are shown yellow ("the file may contain several
   documents").
+- **Held-out wording of one type in another type's schema.** Ten schema labels and keywords equal wording that only
+  another type's held-out layouts print (`generator/labels.py`, `HELD_OUT`): the notice keyword "balance due" and the
+  bill label "Balance due" are receipt total wording (calibration); bill "Vendor" is receipt merchant wording (test);
+  bill "Issue date" is pay stub pay date wording (calibration); bill "Service" is receipt tip wording and pay stub
+  "Company" is bill vendor wording (both calibration); the credit card money-in label "Purchases" is receipt items
+  wording (calibration); and the "Transaction date" column label of bank statements, credit card statements and
+  exports is receipt date wording (calibration). No type carries its own held-out wording. This breaks the plan's
+  literal rule (no held-out wording in any schema). Its effect is to make calibration documents harder to tell apart
+  (a calibration receipt that prints "Balance due" gives a point to bill and notice), not to raise a type's accuracy
+  on its own documents. The labels are not changed after calibration, since that would need calibration again; they
+  are replaced in phase 5.
 
 ## Yes/no questions
 
@@ -175,6 +186,8 @@ appear), new types, `--system vision`:
 | **All** | **423 of 427 (99.1%)** | **432 of 433 (99.8%)** |
 
 Without AI (`--system ocr`) development recall is 390 of 427 (91.3%); every "must appear" answer comes from text AI.
+The table counts values present in the document; on calibration a notice amount due was also given on 2 of the 6
+notices that have none (invented, both yellow, counted among the wrong and flagged values).
 
 ## Unknown documents (leave one type out)
 
@@ -211,6 +224,13 @@ evidence).
 The coverage rule behind these numbers was chosen on the development documents above, so the development 0 is
 in-sample; the calibration documents were not seen. A drafted document costs $0.0005–0.0011 at list prices; it gets
 $0.002 of AI allowance more than other documents, for the draft (spec 6.7, 6.12).
+
+After these runs, review found that the column map still put a drafted schema's AI-written title and table
+descriptions into its request as instructions; it now uses a generic title and marks the descriptions as data, as
+text AI does. The development leave-one-out runs were re-recorded with the fix ($0.0008, the column-map requests of 9 documents): the
+table above is unchanged (only two rejection reasons of column-map answers that were not used anyway changed). The
+calibration leave-one-out runs were measured before this fix; the change touches only the column-map request for
+drafted tables, and every value from those runs is at most yellow.
 
 ## Custom questions
 
@@ -289,7 +309,8 @@ amounts are read without it; red by the duplicate check), and insurance installm
   the leave-one-out set); clause-heading labels for three yes/no fields; the whole-document rule for questions.
   None changed after calibration. The test set (layout E) was generated and not run.
 - **Drafted documents' text requests** moved to `text_ai.v3` (descriptions framed as data); the leave-one-out runs
-  were re-recorded for $0.0038 with the same drafted-value recall.
+  were re-recorded for $0.0038 with the same drafted-value recall. The column map's requests for drafted tables now
+  frame the descriptions as data too (after the measured runs; see [Unknown documents](#unknown-documents-leave-one-type-out)).
 - **Prompts for registry fields did not change** (`text_ai.v2`), so phase 3's recordings still replay.
 
 ## Spending
@@ -304,6 +325,7 @@ Phase 4 spent **$0.55** of its $1.00 budget:
 | Development runs | $0.0667 |
 | Calibration, three sets, custom questions included | $0.3209 |
 | Leave one type out on calibration | $0.0310 |
+| Column-map fix: development leave-one-out re-recorded | $0.0008 |
 
 The project ledger stands at **$1.18** of $4.50. Breadth development cost $0.06 to record; plain and hard development
 were replays apart from 14 bank PDFs whose requests changed and 71 tie-breaks ($0.0045). Paid runs went through the
@@ -320,6 +342,8 @@ Every answer is recorded under `~/.docparser/`.
 - **Measured percentages** per evidence pattern, grey for "not in document", the frozen test run and the real set.
 - **Classifier:** bank statement CSVs against transaction exports on new layouts; a rule from the file's own fields
   (balances) rather than the AI's choice.
+- **Held-out wording:** replace the ten schema labels and keywords that equal another type's held-out wording (see
+  [Classifier](#classifier)).
 - **Tables:** short month/day dates when the period is a range or not a `period_*` field; reading a table whose headers
   matched but whose rows were not read (ask the column map); export amounts whose sign is an attribute (`type="debit"`).
 - **Rules:** box grids that print the value above the caption; a label that only starts a longer caption; OCR that
