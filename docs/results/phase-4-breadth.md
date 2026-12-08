@@ -133,13 +133,15 @@ documents are short.
 - **Several documents:** 0 of 2,960 files were flagged. The made-up file that joins a pay stub scan and a receipt
   photo is flagged, and its 3 values that would be green are shown yellow ("the file may contain several
   documents").
-- **Held-out wording of one type in another type's schema.** Ten schema labels and keywords equal wording that only
+- **Held-out wording of one type in another type's schema.** Ten schema labels and keywords equal, as whole phrases, wording that only
   another type's held-out layouts print (`generator/labels.py`, `HELD_OUT`): the notice keyword "balance due" and the
   bill label "Balance due" are receipt total wording (calibration); bill "Vendor" is receipt merchant wording (test);
   bill "Issue date" is pay stub pay date wording (calibration); bill "Service" is receipt tip wording and pay stub
   "Company" is bill vendor wording (both calibration); the credit card money-in label "Purchases" is receipt items
   wording (calibration); and the "Transaction date" column label of bank statements, credit card statements and
-  exports is receipt date wording (calibration). No type carries its own held-out wording. This breaks the plan's
+  exports is receipt date wording (calibration). No type carries its own held-out wording as a whole phrase; the classifier also matches words inside longer text, so
+  a few generic keywords appear within held-out wording too (pay stub "gross pay" inside a W-2 calibration label,
+  pay stub "deductions" inside its own "Pay before deductions"). This breaks the plan's
   literal rule (no held-out wording in any schema). Its effect is to make calibration documents harder to tell apart
   (a calibration receipt that prints "Balance due" gives a point to bill and notice), not to raise a type's accuracy
   on its own documents. The labels are not changed after calibration, since that would need calibration again; they
@@ -333,7 +335,8 @@ CLI with the ledger capped below the phase limit, so no run could pass $1.64.
 
 A rerun of every published AI run with `--provider replay` gives identical results at $0: the seven development and
 calibration runs (3,480 documents, every result equal apart from timing, the same report tables and the same cost)
-and the 11 calibration leave-one-out runs (55 documents). The development leave-one-out runs, replayed with the
+and, before the column-map fix, the 11 calibration leave-one-out runs (55 documents); with the final code, 5 drafted
+calibration documents that asked the column map have no recording for their changed request. The development leave-one-out runs, replayed with the
 final code, give the table above unchanged (two documents differ from task 9b's runs only in a path's wording).
 Every answer is recorded under `~/.docparser/`.
 
