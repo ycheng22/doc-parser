@@ -37,16 +37,30 @@ def cited_blocks(candidate: Candidate, document: CanonicalDocument) -> list[Bloc
     return [by_id[i] for e in candidate.evidence for i in e.block_ids if i in by_id]
 
 
+def on_one_line(blocks: list[Block]) -> bool:
+    """Every positioned block shares a printed line with every other (their heights overlap by at least half the
+    smaller one). Blocks without a position on a page say nothing against it."""
+    boxes = [b.location for b in blocks if b.location.kind == "page_box"]
+    for p, q in itertools.combinations(boxes, 2):
+        overlap = min(p.y1, q.y1) - max(p.y0, q.y0)
+        if p.page != q.page or overlap < 0.5 * min(p.y1 - p.y0, q.y1 - q.y0):
+            return False
+    return True
+
+
 def independent(a: Candidate, b: Candidate, document: CanonicalDocument) -> bool:
     """Code and text AI are independent only when every block either cites is native (characters cannot be misread).
-    Vision is independent of a code reading of OCR text, but not of text AI: when text AI chose the value, the crop is
-    placed where text AI pointed, so vision only re-reads the characters text AI picked, not which value is the
-    field's. Anything else is one reading."""
+    Vision is independent of a code reading of OCR text only when the code reading's label sits on its value's line:
+    the crop is placed on the blocks the reading cites, so vision then sees the label beside the value and decides for
+    itself. When the label is on another line (a box grid's caption above or below its value), vision re-reads the box
+    code chose, not which box is the field's; and when text AI chose the value, the crop is placed where text AI
+    pointed. Both are one reading. Anything else is one reading."""
     kinds = {KIND.get(a.engine), KIND.get(b.engine)}
     if None in kinds or len(kinds) == 1 or kinds == {"vision", "text"}:
         return False
     if "vision" in kinds:
-        return True
+        code = a if KIND.get(a.engine) == "code" else b
+        return on_one_line(cited_blocks(code, document))
     cited = cited_blocks(a, document) + cited_blocks(b, document)
     return bool(cited) and all(block.origin is Origin.native for block in cited)
 
