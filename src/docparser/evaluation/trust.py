@@ -207,6 +207,8 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
     per_type: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     confused: dict[tuple[str, str], int] = defaultdict(int)
     several, calls, cost = 0, 0, 0
+    wrong_by: dict[str, int] = defaultdict(int)  # wrong-type documents by how the type was chosen
+    green_by: dict[str, int] = defaultdict(int)  # green values on them: measure skips a misclassified run
     for truth, run, _ in rows:
         found = run.classification
         got = (found.type or "unknown") if found else "not classified"
@@ -219,6 +221,8 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
         per_type[truth.document_type][1] += ok
         if not ok:
             confused[(truth.document_type, got)] += 1
+            wrong_by[how] += 1
+            green_by[how] += sum(f.color is Color.green for f in run.fields.values())
         several += bool(found and "may_contain_several_documents" in found.warnings)
         calls += run.ai_calls.get("classify", 0)
         cost += run.ai_cost_usd.get("classify", 0)
@@ -227,6 +231,9 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
             f"- documents: {documents}, type right: {right} ({_share(right, documents)})",
             f"- decided by rules: {by['rules'][0]} ({_share(by['rules'][0], documents)})",
             f"- flagged as possibly several documents: {several}",
+            f"- wrong-type documents: {sum(wrong_by.values())}"
+            + (f" ({', '.join(f'{how} {n}' for how, n in sorted(wrong_by.items()))})" if wrong_by else "")
+            + f", green values on them: {sum(green_by.values())} (rules decisions: {green_by['rules']})",
             f"- AI tie-break calls: {calls}, cost ${cost:.5f}",
             "",
             "| Chosen by | Documents | Share | Type right |",
