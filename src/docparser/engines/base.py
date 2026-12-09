@@ -19,6 +19,7 @@ class EngineRun(Model):
     notes: list[str] = []  # why a value was or was not proposed; never document text beyond labels
     skipped: dict[str, str] = {}  # field -> why this engine was not asked for it
     asked: dict[str, str] = {}  # field -> why this engine was asked (escalation reason)
+    absent: list[str] = []  # fields this engine searched every visible line for and found no value
 
 
 def words(text: str) -> str:

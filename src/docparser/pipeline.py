@@ -220,7 +220,7 @@ def parse_document(
         )
     if schema.origin != "registry":
         reasons.append(NOT_MEASURED[schema.origin])
-    fields = finish(fields, first, reasons, {name: [CUSTOM_NOT_MEASURED] for name in custom})
+    fields = finish(fields, first, reasons, document, {name: [CUSTOM_NOT_MEASURED] for name in custom})
     cost, calls, costs = _ai_totals(ai)
     return RunResult(
         run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",

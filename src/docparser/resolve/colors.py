@@ -1,5 +1,4 @@
-"""Interim colour, before calibration (spec 6.9). No percentages yet, and no grey: an engine without AI missing a
-value does not prove the document lacks it.
+"""Interim colour, before calibration (spec 6.9). No percentages yet.
 
 - green: a passing sum, difference or balance covers the value, its inputs' readings agree, and no other candidate
   disagrees (an order check such as date_order cannot confirm a value)
@@ -8,7 +7,10 @@ value does not prove the document lacks it.
 - red, document_does_not_add_up: one unambiguous reading per input on native text, and the check fails
 - red, may_be_misread: a check fails and an input was read by OCR; one reading of the print cannot tell a
   misread from a document that does not add up
-- no colour: not read
+- grey, not_in_document: not read, and text AI searched every visible line of a fully read document and found no
+  value; no check needs the value (a part a sum may count as zero is fine), and the document is not held to at most
+  yellow (resolver.finish takes grey away from a capped field). An engine without AI missing a value proves nothing.
+- no colour: not read, and not shown absent
 A failing warn-only check (no_duplicates: a charge may truly post twice) never makes a field red: it holds the field
 at most yellow.
 A document with any page that needs OCR never gets green from a check: an input may be on that page. A check whose
@@ -30,9 +32,10 @@ def color_for(
     unambiguous_inputs: bool,
     needs_ocr: bool,
     inputs_on_ocr: bool = False,
+    absent: bool = False,
 ) -> tuple[Color | None, Reason | None]:
     if not read:
-        return None, None
+        return (Color.grey, Reason.not_in_document) if absent else (None, None)
     failing = [c for c in checks if not c.passed and c.check not in WARN_ONLY]
     warned = any(not c.passed and c.check in WARN_ONLY for c in checks)
     if failing:

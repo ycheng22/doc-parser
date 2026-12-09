@@ -19,7 +19,7 @@ from docparser.contracts.candidate import Candidate, Engine, Evidence
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.values import FieldType, normalize
 from docparser.engines.base import NOT_ASKED, EngineRun, not_asked
-from docparser.engines.retrieval import Line, retrieve
+from docparser.engines.retrieval import Line, lines_of, retrieve
 from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.resolver import _holds
 
@@ -30,6 +30,18 @@ MAX_OUTPUT_TOKENS = 1500
 NOT_GIVEN = "cited a line it was not given"
 NOT_IN_LINE = "quote not in the cited line"
 NOT_IN_QUOTE = "value not in the quote"
+UNSEEN = ("needs_ocr:", "no_text_found:")  # a page OCR did not read, or read and found nothing on
+
+
+def saw_everything(document: CanonicalDocument, lines: list[Line], searched: int) -> bool:
+    """Every visible line of the document was sent, every page's text was read, and nothing is hidden. Only then
+    does a null answer say the value is not in the document; a retrieval subset, a page OCR could not read or hidden
+    text leave it unknown."""
+    return (
+        len(lines) == searched == len(lines_of(document))
+        and not any(w.startswith(UNSEEN) for w in document.warnings)
+        and not any(b.hidden for b in document.blocks)
+    )
 
 
 def _collapse(text: str) -> str:
@@ -158,6 +170,7 @@ def run_text_ai(
         return run
     sent = {line.alias: line for line in lines}
     where = {b.id: b.location for b in document.blocks}
+    whole = saw_everything(document, lines, searched)
     made: list[Candidate] = []
     for spec in specs:
         answer = response.output.get(spec.name) or {}
@@ -166,6 +179,8 @@ def run_text_ai(
             run.notes.append(
                 f"text_ai: {spec.name} not found among {len(lines)} lines sent ({searched} searched)"
             )
+            if whole:
+                run.absent.append(spec.name)
             continue
         quote = quote_of(answer)
         made.append(

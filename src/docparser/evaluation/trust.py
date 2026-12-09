@@ -6,6 +6,7 @@
 - wrong but confirmed: given values that are wrong and shown green (the headline: nothing warns the reader)
 - wrong and flagged: given values that are wrong and shown yellow or red
 - evidence at truth: of given values whose truth has a location, the share whose evidence lies at one
+- grey: fields shown "not in document"; scored as today (right when the truth is absent, missed when it is not)
 
 A system without colours (the AI baseline) shows every value as if confirmed.
 """
@@ -48,6 +49,9 @@ def measure(rows: list[Row], *, all_confirmed: bool = False) -> dict:
             result = run.fields.get(score.field) if not run.error else None
             given = result is not None and result.value not in (None, [], "UNKNOWN")
             counts["present"] += present
+            if result is not None and result.color is Color.grey:
+                counts["grey"] += 1
+                counts["grey_right"] += score.outcome is Outcome.correct_absent
             if not given:
                 continue
             counts["given"] += 1
@@ -127,6 +131,42 @@ def ocr_timing(rows: list[Row]) -> list[str]:
         f"- seconds per OCR page, whole document run included: median {per_page[len(per_page) // 2]:.2f}, "
         f"95th percentile {p95:.2f}, highest {per_page[-1]:.2f}",
     ]
+
+
+PIPE = r" \| "  # a pattern's separator, escaped inside a markdown table cell
+
+
+def patterns_section(rows: list[Row], top: int = 20) -> dict[str, list[str]]:
+    """Grey, and the evidence patterns seen most often (every level of every value, as rates count them): how many
+    values, how many right (correct, or correctly absent; a red value by its chosen reading) and the exact one-sided
+    95% lower bound. Errored runs and fields without a pattern are left out."""
+    from docparser.confidence.rates import lower_bound
+
+    every = measure(rows)
+    counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for _, run, scores in rows:
+        if run.error:
+            continue
+        for score in scores:
+            result = run.fields.get(score.field)
+            for level in result.pattern if result else []:
+                counts[level][0] += score.outcome in GOOD
+                counts[level][1] += 1
+    best = sorted(counts.items(), key=lambda item: (-item[1][1], item[0]))[:top]
+    return {
+        "Patterns": [
+            f"- grey (not in document): {every.get('grey', 0)}, right {every.get('grey_right', 0)} "
+            f"({_share(every.get('grey_right', 0), every.get('grey', 0))})",
+            f"- pattern levels: {len(counts)}; the {len(best)} most common:",
+            "",
+            "| Pattern | Right | Total | Right share | Lower bound (95%) |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {level.replace('|', PIPE)} | {right} | {total} | {_share(right, total)} | {lower_bound(right, total):.1%} |"
+                for level, (right, total) in best
+            ),
+        ]
+    }
 
 
 AI_ENGINES = ("column_map", "text_ai", "vision_ai")

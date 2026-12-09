@@ -136,6 +136,7 @@ def evaluate(
         ai_sections,
         classifier_section,
         drafted_section,
+        patterns_section,
         questions_section,
         trust_sections,
     )
@@ -219,6 +220,8 @@ def evaluate(
     if hold_out is not None:
         header["hold_out"] = f"{hold_out} (removed from the registry)"
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
+    if system not in {"baseline", "oracle"}:
+        sections |= patterns_section(rows)
     if classify:
         sections |= classifier_section(rows)
     if classify and ai is not None:

@@ -74,6 +74,7 @@ class FieldResult(Model):
     path: list[PathStep] = []
     checks: list[CheckResult] = []
     evidence: list[Evidence] = []  # of the reading that was chosen
+    pattern: list[str] = []  # evidence pattern levels, most specific first; [] = not measurable
 
 
 class RunResult(Model):
