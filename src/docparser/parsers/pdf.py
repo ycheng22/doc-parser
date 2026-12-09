@@ -10,7 +10,9 @@ Pages are routed one by one. A page is read by OCR (parsers/ocr.py) instead of i
 - it is a searchable scan: a page-sized image under text in invisible render mode (another tool's OCR, which can be
   misread like any OCR, so it is read again and never treated as native text).
 A page with native text and a large image holding no native words keeps its text, and the image region is read by
-OCR beside it. Without OCR, or past the OCR limits, such pages keep the warning needs_ocr:<page>.
+OCR beside it. Without OCR, or past the OCR limits, such pages keep the warning needs_ocr:<page>. Every other image
+on a page whose text layer is kept (a small picture, a stamp, a large image under native words) is never read: their
+count is the warning image_not_read:<n>, so nothing is reported absent.
 """
 
 from importlib.metadata import version
@@ -169,6 +171,7 @@ def parse_pdf(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
     warnings: list[str] = []
     budget = Budget()
     used_ocr = False
+    unread = 0  # images on pages read by their text layer, outside the regions OCR reads
     with pdfplumber.open(inspected.path) as pdf:
         pages = len(pdf.pages)
         for number, page in enumerate(pdf.pages, 1):
@@ -197,6 +200,7 @@ def parse_pdf(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
             blocks += page_blocks
             tables += page_tables
             regions = _empty_images(page, visible)
+            unread += len(page.images) - len(regions)
             if not regions:
                 continue
             if not (ocr and budget.allows()):
@@ -217,6 +221,8 @@ def parse_pdf(inspected: Inspected, *, ocr: bool = True) -> CanonicalDocument:
             warnings += [*found, f"ocr_reason:{number}:image without text"]
     if any(b.hidden for b in blocks):
         warnings.insert(0, "hidden_content")
+    if unread:
+        warnings.append(f"image_not_read:{unread}")
     return CanonicalDocument(
         document_id=inspected.document_id,
         source_name=inspected.path.name,
