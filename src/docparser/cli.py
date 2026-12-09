@@ -123,6 +123,12 @@ def evaluate(
         help="A rates file (docparser calibrate), or none for the interim colours without percentages (default: "
         "config/rates.json if present; without it no value is green)",
     ),
+    cross_file: bool = typer.Option(
+        False,
+        "--cross-file",
+        help="Check each truth household's files against each other (pay stub net pay to bank deposit, receipt "
+        "total to bank charge) after rates, and report the links",
+    ),
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
@@ -135,7 +141,9 @@ def evaluate(
     (text and vision systems) and scores each against its answer field's truth, in a section of its own. --rates
     FILE gives each value its measured rate (spec 6.9) and keeps green only where the rate allows it; --rates none
     shows the interim colours, as before measurement, without percentages (for calibration runs and comparisons with
-    earlier runs). The run folder gets fingerprint.json: the schema, prompt and model versions `calibrate` checks."""
+    earlier runs). --cross-file then runs the cross-file checks over each household's documents (by the truth's
+    household): an unmatched pay stub or receipt value turns red (files_disagree); the report gets a "Cross-file
+    checks" section. The run folder gets fingerprint.json: the schema, prompt and model versions `calibrate` checks."""
     from random import Random
 
     from docparser.contracts.result import RunResult
@@ -160,6 +168,8 @@ def evaluate(
         raise typer.BadParameter("split is dev, calibration or test")
     if system == "baseline" and results is None:
         raise typer.BadParameter("--system baseline needs --results")
+    if cross_file and system in {"oracle", "baseline"}:
+        raise typer.BadParameter("--cross-file needs a system that parses documents")
     if classify and system in {"oracle", "baseline"}:
         raise typer.BadParameter("--classify needs a system that parses documents")
     registry, rng, rows = load_registry(), Random(0), []
@@ -216,6 +226,11 @@ def evaluate(
             if classify and not run.error and run.document_type != truth.document_type:
                 run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
         rows.append((truth, run, score_run(schema, truth, run)))
+    found = None
+    if cross_file and system not in {"oracle", "baseline"}:
+        from docparser.evaluation.trust import cross_file_rows
+
+        rows, found = cross_file_rows(rows)
     header = {
         "system": system,
         "corpus": corpus.as_posix(),
@@ -238,6 +253,11 @@ def evaluate(
     if system not in {"baseline", "oracle"}:
         sections |= patterns_section(rows)
         sections |= rates_section(rows)
+    if found is not None:
+        from docparser.evaluation.trust import cross_file_section
+
+        header["cross_file"] = "yes, after rates (households from the truth)"
+        sections |= cross_file_section(rows, found)
     if classify:
         sections |= classifier_section(rows)
     if classify and ai is not None:
@@ -323,7 +343,9 @@ def _runtime(
 
 @app.command()
 def run(
-    file: Path,
+    files: list[Path] = typer.Argument(
+        ..., help="One or more documents; several are also checked against each other"
+    ),
     type: str | None = typer.Option(None, "--type", help="Schema id, such as pay_stub; without it, classify"),
     engines: str = "rules",
     ocr: bool = typer.Option(True, "--ocr/--no-ocr", help="Read scans and photos with OCR"),
@@ -349,7 +371,10 @@ def run(
     """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used.
     Without --type the document is classified first (with --ai, an AI tie-break where the rules are not clear).
     --ask adds your own question, answered by text AI from a quoted line, at most yellow; the schema's own fields
-    are the same with and without it. --rates as for evaluate: each value shows its measured rate where there is one."""
+    are the same with and without it. --rates as for evaluate: each value shows its measured rate where there is one.
+    Several files are read as one household's: after each is parsed (and rated), pay stubs are checked against bank
+    deposits and receipts against bank charges; an unmatched value turns red (files_disagree). Each file's values are
+    shown with the cross-file colours, then the cross-file checks."""
     from docparser.contracts.values import FieldType
     from docparser.engines.custom import custom_field
     from docparser.pipeline import parse_document
@@ -374,17 +399,49 @@ def run(
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
     chosen_rates, _ = _rates(rates)
-    runtime = _runtime(ai, provider, model, 1, True, drafts=type is None, questions=bool(ask)) if ai else None
-    result = parse_document(
-        file,
-        registry[f"{type}.v1"] if type else None,
-        engines=ai or engines,
-        ocr=ocr or ai is not None,
-        ai=runtime,
-        registry=registry,
-        questions=questions or None,
-        rates=chosen_rates,
+    runtime = (
+        _runtime(ai, provider, model, len(files), True, drafts=type is None, questions=bool(ask))
+        if ai
+        else None
     )
+    results = [
+        parse_document(
+            file,
+            registry[f"{type}.v1"] if type else None,
+            engines=ai or engines,
+            ocr=ocr or ai is not None,
+            ai=runtime,
+            registry=registry,
+            questions=questions or None,
+            rates=chosen_rates,
+        )
+        for file in files
+    ]
+    found = []
+    if len(files) > 1:
+        from docparser.checks.crossfile import cross_file
+
+        found, results = cross_file(results)
+    rejected = False
+    for file, result in zip(files, results, strict=True):
+        if len(files) > 1:
+            typer.echo(f"\n=== {file.as_posix()} ({result.document_id[:12]})")
+        rejected |= not _show(result, questions)
+    if len(files) > 1:
+        names = {r.document_id: f.as_posix() for f, r in zip(files, results, strict=True)}
+        typer.echo(f"\ncross-file checks: {len(found)} links tried, {sum(f.passed for f in found)} matched")
+        for link in found:
+            where = f" -> {names[link.target[0]]} row {link.target[1]}" if link.target else ""
+            typer.echo(
+                f"  {link.check:<17} {'passed' if link.passed else 'FAILED':<6} "
+                f"{names[link.source[0]]} {link.source[1]}{where}: {link.detail}"
+            )
+    if rejected:
+        raise typer.Exit(1)
+
+
+def _show(result, questions) -> bool:
+    """Print one result's values, colours, evidence and paths; False when the file was rejected."""
     said = dict(zip(result.custom, (q.question for q in questions), strict=False))
     if result.cost_usd:
         typer.echo(f"AI cost ${result.cost_usd:.5f}")
@@ -409,7 +466,7 @@ def run(
         typer.echo(f"  draft: {note}")
     if result.error:
         typer.echo(f"rejected: {result.error}", err=True)
-        raise typer.Exit(1)
+        return False
     for warning in result.warnings:
         typer.echo(f"warning: {warning}")
     for name, field in result.fields.items():
@@ -431,6 +488,7 @@ def run(
             typer.echo(f"  evidence: {evidence.quote!r} at {where}")
         for step in field.path:
             typer.echo(f"  {step.step.value:<9} {step.status:<8} {step.detail or ''}")
+    return True
 
 
 @app.command()

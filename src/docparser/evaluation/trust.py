@@ -540,3 +540,75 @@ def questions_section(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
             *(question_row(name, question_measures(g, asked)) for name, g in sorted(groups.items())),
         ]
     }
+
+
+def cross_file_rows(rows: list[Row]) -> tuple[list[Row], list]:
+    """Cross-file checks over each truth household's runs (after rates): the rows with their runs updated (values,
+    and so scores, unchanged) in the same order, and every link tried."""
+    from docparser.checks.crossfile import cross_file
+
+    households: dict[str, list[int]] = defaultdict(list)
+    for n, (truth, _, _) in enumerate(rows):
+        households[truth.household].append(n)
+    updated, found = list(rows), []
+    for members in households.values():
+        links, runs = cross_file([rows[n][1] for n in members])
+        found += links
+        for n, run in zip(members, runs, strict=True):
+            updated[n] = (rows[n][0], run, rows[n][2])
+    return updated, found
+
+
+def _truth_links(rows: list[Row]) -> dict[tuple[str, str], bool]:
+    """(check, source document id) -> whether the truth values match, for every link the truth tries."""
+    from docparser.checks.crossfile import BANK, LINKS, match, source_of, statement_of
+
+    households: dict[str, list[Truth]] = defaultdict(list)
+    for truth, _, _ in rows:
+        households[truth.household].append(truth)
+    outcome: dict[tuple[str, str], bool] = {}
+    for truths in households.values():
+        values = {t.document_id: {k: f.value for k, f in t.fields.items()} for t in truths}
+        statements = [
+            s
+            for t in truths
+            if t.document_type == BANK
+            if (s := statement_of(t.document_id, values[t.document_id])) is not None
+        ]
+        for check, (kind, *_) in LINKS.items():
+            sources = [
+                s
+                for t in truths
+                if t.document_type == kind
+                if (s := source_of(t.document_id, check, values[t.document_id])) is not None
+            ]
+            for source, row, _ in match(check, sources, statements):
+                outcome[check, source.document] = row is not None
+    return outcome
+
+
+def cross_file_section(rows: list[Row], found: list) -> dict[str, list[str]]:
+    """Per check: links tried on the values read, matched, unmatched; unmatched where the truth values do not match
+    either (a real disagreement, such as a planted wrong net pay) or where the truth does not try the link; matched
+    where the truth does not match; and the links the truth tries, with how many of them the run tried."""
+    from docparser.checks.crossfile import LINKS
+
+    truth = _truth_links(rows)
+    lines = [
+        "| Check | Tried | Matched | Unmatched | Unmatched, truth also unmatched | Unmatched, truth not tried "
+        "| Matched, truth unmatched | Truth links (matched) | Truth links tried by the run |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for check in LINKS:
+        mine = [f for f in found if f.check == check]
+        unmatched = [f for f in mine if not f.passed]
+        tried = {f.source[0] for f in mine}
+        expected = {doc: ok for (c, doc), ok in truth.items() if c == check}
+        lines.append(
+            f"| {check} | {len(mine)} | {len(mine) - len(unmatched)} | {len(unmatched)} "
+            f"| {sum(expected.get(f.source[0]) is False for f in unmatched)} "
+            f"| {sum(f.source[0] not in expected for f in unmatched)} "
+            f"| {sum(expected.get(f.source[0]) is False for f in mine if f.passed)} "
+            f"| {len(expected)} ({sum(expected.values())}) | {len(tried & set(expected))} |"
+        )
+    return {"Cross-file checks": lines}
