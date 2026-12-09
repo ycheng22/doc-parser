@@ -1,0 +1,35 @@
+# Yes/no questions for the CFPB card agreement real set (`docparser realset cfpb`), spec 8:
+#   docparser evaluate --corpus ~/.docparser/real/cfpb --split real --classify --questions config/real_questions.yaml
+# card_agreement is not a registered type, so `answer_field` names a field of the real set's truth (labels.yaml
+# keys), not a schema field. Generic wording that fits any card agreement; every answer is at most yellow.
+card_agreement:
+  - question: Does this card charge an annual fee?
+    as: yes_no
+    answer_field: annual_fee
+  - question: Can a higher penalty interest rate apply, for example after a late payment?
+    as: yes_no
+    answer_field: penalty_apr
+  - question: Is there a fee on purchases made in a foreign currency or outside the country?
+    as: yes_no
+    answer_field: foreign_transaction_fee
+  - question: Is there a fee for transferring a balance to this card?
+    as: yes_no
+    answer_field: balance_transfer_fee
+  - question: Is there a fee for taking a cash advance?
+    as: yes_no
+    answer_field: cash_advance_fee
+  - question: Is there a fee when a payment is late?
+    as: yes_no
+    answer_field: late_payment_fee
+  - question: Is there a minimum interest charge whenever interest is charged?
+    as: yes_no
+    answer_field: minimum_interest_charge
+  - question: Is there a grace period in which new purchases are not charged interest if the balance is paid in full?
+    as: yes_no
+    answer_field: purchase_grace_period
+  - question: Does the agreement require disputes to be settled by arbitration?
+    as: yes_no
+    answer_field: arbitration_clause
+  - question: Can the issuer change the terms of this agreement?
+    as: yes_no
+    answer_field: issuer_may_change_terms

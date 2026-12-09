@@ -68,20 +68,24 @@ def with_questions(schema: DocSchema, questions: list[FieldSpec]) -> DocSchema:
 
 
 def load_questions(
-    registry: dict[str, DocSchema], path: Path = QUESTIONS
+    registry: dict[str, DocSchema],
+    path: Path = QUESTIONS,
+    unregistered: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, list[tuple[FieldSpec, str]]]:
     """config/questions.yaml: {type: [{question, as, answer_field}]} -> type -> [(field, answer_field)]. The
-    answer_field names the schema field whose truth scores the answer."""
+    answer_field names the schema field whose truth scores the answer. A type in `unregistered` (a real set's type
+    that no schema describes, such as card_agreement) has no schema to check against: its answer_field names a field
+    of that set's truth."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     known = {schema.id: schema for schema in registry.values()}
     found: dict[str, list[tuple[FieldSpec, str]]] = {}
     for type_id, entries in raw.items():
-        if type_id not in known:
+        if type_id not in known and type_id not in unregistered:
             raise ValueError(f"{path.name}: unknown type '{type_id}'")
         found[type_id] = []
         for index, entry in enumerate(entries, 1):
             answer = entry["answer_field"]
-            if answer not in {f.name for f in known[type_id].fields}:
+            if type_id in known and answer not in {f.name for f in known[type_id].fields}:
                 raise ValueError(f"{path.name}: {type_id} has no field '{answer}'")
             kind = FieldType(entry["as"]) if entry.get("as") else None
             found[type_id].append((custom_field(entry["question"], kind, index), answer))

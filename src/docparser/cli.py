@@ -98,20 +98,41 @@ def generate(
 @app.command()
 def realset(
     source: str = typer.Argument(
-        ..., help="cord (CORD v2 receipts) or w2 (IRS W-2 forms with made-up values)"
+        ..., help="cord (CORD v2 receipts), w2 (IRS W-2 forms with made-up values) or cfpb (card agreements)"
     ),
     out: Path | None = typer.Option(None, "--out", help="Default: ~/.docparser/real/<source>"),
+    labels: bool = typer.Option(
+        False, "--labels", help="cfpb: rewrite the truth from labels.yaml, without picking again"
+    ),
 ) -> None:
     """Build a real-set corpus (split real) outside the repo: cord downloads the 100 CORD v2 test receipts (CC BY 4.0)
-    from Hugging Face; w2 fills 20 official IRS W-2 forms with made-up values (needs the dev dependency group). Prints
-    counts and field names only, never document text."""
+    from Hugging Face; w2 fills 20 official IRS W-2 forms with made-up values (needs the dev dependency group); cfpb
+    picks 20 CFPB credit card agreements (type card_agreement, no schema) from the downloaded quarterly archive and
+    writes their text for labelling, and cfpb --labels turns labels.yaml into their truth (realset/cfpb.py). Prints
+    counts and field names only, never document text or an issuer."""
     from docparser.realset import REAL
 
-    if source not in {"cord", "w2"}:
-        raise typer.BadParameter("source is cord or w2")
+    if source not in {"cord", "w2", "cfpb"}:
+        raise typer.BadParameter("source is cord, w2 or cfpb")
+    if labels and source != "cfpb":
+        raise typer.BadParameter("--labels is for cfpb")
     out = out if out is not None else REAL / source
     try:
-        if source == "cord":
+        if source == "cfpb":
+            from docparser.realset import cfpb
+
+            if not labels:
+                kept, skips, entries = cfpb.build_cfpb(out)
+                typer.echo(f"{kept} agreements in {out.as_posix()} (from {entries} PDFs in the archive)")
+                for reason, n in sorted(skips.items()):
+                    typer.echo(f"  skipped, {reason}: {n}")
+            counts = cfpb.write_manifest(out)
+            labelled = counts.pop("agreements labelled")
+            answers = ", ".join(f"{answer} {n}" for answer, n in sorted(counts.items())) or "no answers"
+            typer.echo(
+                f"truth: {labelled} agreements labelled ({answers}); text to label in {(out / 'text').as_posix()}"
+            )
+        elif source == "cord":
             from docparser.realset.cord import build_cord
 
             count, have, why = build_cord(out)
@@ -207,6 +228,13 @@ def evaluate(
     if classify and system in {"oracle", "baseline"}:
         raise typer.BadParameter("--classify needs a system that parses documents")
     registry, rng, rows = load_registry(), Random(0), []
+    truths = [t for t in read_manifest(corpus) if t.split == split]
+    # a real set's type that no schema describes (card_agreement): only classified, drafted and asked questions
+    unregistered = {t.document_type for t in truths} - {s.id for s in registry.values()}
+    if unregistered and (not classify or system in {"oracle", "baseline"}):
+        raise typer.BadParameter(
+            f"no schema for {', '.join(sorted(unregistered))}: these documents need --classify and a parsing system"
+        )
     asked = {}
     if questions is not None:
         from docparser.engines.custom import load_questions
@@ -214,7 +242,7 @@ def evaluate(
         if system not in {"text", "vision"}:
             raise typer.BadParameter("--questions needs the text or vision system: questions go to text AI")
         try:
-            asked = load_questions(registry, questions)
+            asked = load_questions(registry, questions, unregistered)
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise typer.BadParameter(f"{questions.as_posix()}: {error}") from error
     known = registry
@@ -224,7 +252,6 @@ def evaluate(
         if f"{hold_out}.v1" not in registry:
             raise typer.BadParameter(f"unknown type '{hold_out}'")
         known = {key: schema for key, schema in registry.items() if schema.id != hold_out}
-    truths = [t for t in read_manifest(corpus) if t.split == split]
     if only_in is not None:  # the documents another run measured, such as the AI baseline
         lines = only_in.read_text(encoding="utf-8").splitlines()
         wanted = {RunResult.model_validate_json(line).document_id for line in lines}
@@ -242,7 +269,7 @@ def evaluate(
                 truth = by_id[run.document_id]
                 rows.append((truth, run, score_run(registry[f"{truth.document_type}.v1"], truth, run)))
     for truth in truths if system != "baseline" else []:
-        schema = registry[f"{truth.document_type}.v1"]
+        schema = registry.get(f"{truth.document_type}.v1")  # None: an unregistered type
         if system == "oracle":
             run = oracle(truth, schema, error_rate, rng)
         else:
@@ -257,9 +284,12 @@ def evaluate(
                 questions=[q for q, _ in asked.get(truth.document_type, [])] or None,
                 rates=chosen_rates,
             )
-            if classify and not run.error and run.document_type != truth.document_type:
+            # A document of an unregistered type has no schema fields to score, only its questions, and the questions
+            # are answered in a request of their own whatever the type: its run is not marked misclassified (that
+            # would discard the answers). The Classifier section still counts it right only when it came out unknown.
+            if classify and schema is not None and not run.error and run.document_type != truth.document_type:
                 run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
-        rows.append((truth, run, score_run(schema, truth, run)))
+        rows.append((truth, run, score_run(schema, truth, run) if schema else []))
     found = None
     if cross_file and system not in {"oracle", "baseline"}:
         from docparser.evaluation.trust import cross_file_rows
@@ -293,7 +323,7 @@ def evaluate(
         header["cross_file"] = "yes, after rates (households from the truth)"
         sections |= cross_file_section(rows, found)
     if classify:
-        sections |= classifier_section(rows)
+        sections |= classifier_section(rows, unregistered)
     if classify and ai is not None:
         sections |= drafted_section(rows, registry, hold_out)
     if asked:

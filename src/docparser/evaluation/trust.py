@@ -321,9 +321,12 @@ def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
     }
 
 
-def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
+def classifier_section(
+    rows: list[Row], unregistered: set[str] | frozenset[str] = frozenset()
+) -> dict[str, list[str]]:
     """How well the classifier named each document's type: accuracy, how each type was chosen (and how often that
-    choice was right), the confusions, files flagged as holding several documents, and the AI tie-break's cost."""
+    choice was right), the confusions, files flagged as holding several documents, and the AI tie-break's cost. A
+    document of an `unregistered` type (no schema describes it) is right when it came out unknown."""
     documents = len(rows)
     right = 0
     by: dict[str, list[int]] = defaultdict(lambda: [0, 0])
@@ -336,7 +339,7 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
         found = run.classification
         got = (found.type or "unknown") if found else "not classified"
         how = found.by if found else "not classified"
-        ok = got == truth.document_type
+        ok = got == ("unknown" if truth.document_type in unregistered else truth.document_type)
         right += ok
         by[how][0] += 1
         by[how][1] += ok
@@ -413,10 +416,12 @@ def draft_measures(
         found["unknown"] += unknown
         found["drafted"] += drafted
         found["no_draft"] += unknown and not drafted
-        schema = schemas[f"{truth.document_type}.v1"]
+        schema = schemas.get(
+            f"{truth.document_type}.v1"
+        )  # None: an unregistered type, no scalar truth to recall
         wanted = [
             (spec.type, truth.fields[spec.name].value)
-            for spec in schema.fields
+            for spec in (schema.fields if schema else [])
             if spec.type not in (FieldType.table, FieldType.yes_no)
             and spec.name in truth.fields
             and isinstance(truth.fields[spec.name].value, str)
@@ -488,7 +493,8 @@ def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
     order each run asked them). right: the answer equals the truth, read as the question's type, or both are absent;
     `with_quote`: answers whose evidence has a line and a quote. A question the run never answered (the document
     was rejected, misclassified or got no usable draft, so it has no answer field) counts as missed, even when the
-    truth is absent: no answer was given."""
+    truth is absent: no answer was given. A question whose answer field the truth leaves out (a real set's label not
+    given) is asked but not scored: `questions` counts every question asked, `scored` those with a truth."""
     found: dict = defaultdict(int)
     for truth, run, _ in rows:
         found["cost"] += run.ai_cost_usd.get("custom_question", 0)
@@ -498,25 +504,30 @@ def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
             result = run.fields.get(name) if name and not run.error else None
             value = result.value if result else None
             found["questions"] += 1
+            if value not in (None, [], "UNKNOWN"):
+                found["answered"] += 1
+                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
+            colour = result.color.value if result and result.color else "not read"
+            found[f"colour:{colour}"] += 1
+            if answer_field not in truth.fields:
+                found["not_labelled"] += 1
+                continue
+            found["scored"] += 1
             if result is None:
                 outcome = Outcome.missed
             else:
                 outcome = compare_field(question, truth.fields[answer_field].value, value).outcome
             found[outcome.value] += 1
             found["right"] += outcome in GOOD
-            if value not in (None, [], "UNKNOWN"):
-                found["answered"] += 1
-                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
-            colour = result.color.value if result and result.color else "not read"
-            found[f"colour:{colour}"] += 1
     return dict(found)
 
 
 def question_row(name: str, m: dict) -> str:
-    q = m.get("questions", 0)
+    q = m.get("scored", 0)
     colours = " | ".join(str(m.get(f"colour:{c}", 0)) for c in ("green", "yellow", "red", "not read"))
     return (
-        f"| {name} | {q} | {m.get('answered', 0)} | {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
+        f"| {name} | {m.get('questions', 0)} | {m.get('not_labelled', 0)} | {m.get('answered', 0)} "
+        f"| {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
         f"| {m.get('correct_absent', 0)} | {m.get('wrong', 0)} | {m.get('invented', 0)} | {m.get('missed', 0)} "
         f"| {colours} | {m.get('with_quote', 0)} of {m.get('answered', 0)} "
         f"| ${m.get('cost', 0) / m['documents'] if m.get('documents') else 0:.5f} |"
@@ -534,9 +545,12 @@ def questions_section(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
             "- every answer is at most yellow (custom questions are not measured); the schema's own fields are scored "
             "above, unchanged by the questions",
             "",
-            "| | Questions | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed | Green | Yellow "
-            "| Red | Not read | With line and quote | Question cost per document |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+            "- a question whose answer field the truth leaves out (not labelled) is asked but not scored; accuracy "
+            "is over the scored questions, and answered, with quote and the colours count every question asked",
+            "",
+            "| | Questions | Not labelled | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed "
+            "| Green | Yellow | Red | Not read | With line and quote | Question cost per document |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
             question_row("all", question_measures(rows, asked)),
             *(question_row(name, question_measures(g, asked)) for name, g in sorted(groups.items())),
         ]
