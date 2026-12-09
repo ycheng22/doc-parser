@@ -70,9 +70,12 @@ def compare_field(spec: FieldSpec, truth: Value, predicted: Value) -> FieldScore
 
 
 def score_run(schema: DocSchema, truth: Truth, run: RunResult) -> list[FieldScore]:
-    """An errored run scores every present field as missed, and earns nothing for absent ones."""
+    """An errored run scores every present field as missed, and earns nothing for absent ones. A field the truth
+    leaves out (not labelled by a real document's source) is not scored."""
     scores = []
     for spec in schema.fields:
+        if spec.name not in truth.fields:
+            continue
         want = truth.fields[spec.name].value
         found = run.fields.get(spec.name)
         score = compare_field(spec, want, found.value if found and not run.error else None)

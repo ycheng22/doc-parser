@@ -96,6 +96,40 @@ def generate(
 
 
 @app.command()
+def realset(
+    source: str = typer.Argument(
+        ..., help="cord (CORD v2 receipts) or w2 (IRS W-2 forms with made-up values)"
+    ),
+    out: Path | None = typer.Option(None, "--out", help="Default: ~/.docparser/real/<source>"),
+) -> None:
+    """Build a real-set corpus (split real) outside the repo: cord downloads the 100 CORD v2 test receipts (CC BY 4.0)
+    from Hugging Face; w2 fills 20 official IRS W-2 forms with made-up values (needs the dev dependency group). Prints
+    counts and field names only, never document text."""
+    from docparser.realset import REAL
+
+    if source not in {"cord", "w2"}:
+        raise typer.BadParameter("source is cord or w2")
+    out = out if out is not None else REAL / source
+    try:
+        if source == "cord":
+            from docparser.realset.cord import build_cord
+
+            count, have, why = build_cord(out)
+            typer.echo(f"{count} receipts in {out.as_posix()}")
+            for field, n in sorted(have.items()):
+                typer.echo(f"  {field}: in the truth of {n} receipts")
+            for reason, n in sorted(why.items()):
+                typer.echo(f"  left out, {reason}: {n}")
+        else:
+            from docparser.realset.w2 import build_w2
+
+            typer.echo(f"{build_w2(out)} documents in {out.as_posix()}")
+    except RuntimeError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+
+
+@app.command()
 def evaluate(
     system: str = "oracle",
     error_rate: float = 0.0,
@@ -164,8 +198,8 @@ def evaluate(
 
     if system not in {"oracle", "native", "rules", "ocr", "text", "vision", "baseline"}:
         raise typer.BadParameter(f"unknown system '{system}'")
-    if split not in {"dev", "calibration", "test"}:
-        raise typer.BadParameter("split is dev, calibration or test")
+    if split not in {"dev", "calibration", "test", "real"}:
+        raise typer.BadParameter("split is dev, calibration, test or real")
     if system == "baseline" and results is None:
         raise typer.BadParameter("--system baseline needs --results")
     if cross_file and system in {"oracle", "baseline"}:
@@ -523,6 +557,8 @@ def calibrate(
                     f"{folder.as_posix()}: made with {key} {value}, other runs with {made[key]}"
                 )
             made[key] = value
+        if header["split"] == "real":
+            raise typer.BadParameter(f"{folder.as_posix()}: the real set never sets rates (spec 8)")
         splits.add(header["split"])
         truths = {
             t.document_id: t for t in read_manifest(Path(header["corpus"])) if t.split == header["split"]

@@ -418,6 +418,7 @@ def draft_measures(
             (spec.type, truth.fields[spec.name].value)
             for spec in schema.fields
             if spec.type not in (FieldType.table, FieldType.yes_no)
+            and spec.name in truth.fields
             and isinstance(truth.fields[spec.name].value, str)
         ]
         values = [
