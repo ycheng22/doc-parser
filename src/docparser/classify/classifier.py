@@ -9,6 +9,9 @@ and a date, amount or identifier on a line holding none of its labels or keyword
 INV-127896" read against the receipt schema). A document that shares only common words with a type (Date, Total, Due
 date) and shows fields of its own is not a clear decision, so an unregistered type is not taken for a similar
 registered one without the tie-break.
+A bank statement and a transaction export can print the same rows. When those two lead and the file shows a running
+balance column and one of the bank's opening or closing balance labels, the rules decide bank statement; a file of
+bare dated rows carries no evidence of its type and goes to the tie-break.
 Otherwise one text AI request with the first page's lines and the headings picks a registered type or "unknown". Without AI, or when the call fails, the top type stands if it scored
 enough, marked as unsure; otherwise the document is unknown. Each page is also scored alone: two pages with different
 clear winners may be two documents in one file. Hidden text is never scored or sent.
@@ -37,6 +40,11 @@ UNKNOWN = "unknown"
 STRUCTURE_POINTS = 3.0
 MIN_COVERAGE = 0.5  # share of a type's labelled fields a file must show (for its structure, or a clear win)
 MIN_KEYWORDS = 2  # keywords a clear winner must show, unless its structure was found
+# A statement's balances, which an export of its rows never prints: a type with these fields that shows one of their
+# labels has the structure without the coverage, and decides between itself and the export (BALANCE_PAIR) when its
+# rows also carry a running balance.
+BALANCE_FIELDS = ("opening_balance", "closing_balance")
+BALANCE_PAIR = ("bank_statement", "transaction_export")
 
 
 def _padded(text: str) -> str:
@@ -73,7 +81,9 @@ def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
     """The file is the rows of one of the schema's tables and its fields, nothing else: a table whose header names
     every column of a table field, every visible line outside that table starting with one of the schema's labels
     ("Account 2132", "Period start 2026-12-11"), and at least half of the schema's labelled fields shown (so a bank
-    statement's schema, whose balances an export never prints, does not claim an export's rows)."""
+    statement's schema, whose balances an export never prints, does not claim an export's rows). A file that shows
+    one of the schema's opening or closing balance labels (BALANCE_FIELDS) needs no more coverage: those balances
+    are what set a statement's rows apart."""
     tables = [f for f in schema.fields if f.type is FieldType.table and f.columns]
     if not tables or not document.tables:
         return False
@@ -81,7 +91,7 @@ def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
     labels = [words(label) for f in schema.fields for label in f.labels if words(label)]
     lines = lines_of(document)
     found, labelled = fields_found(_padded(" ".join(text for _, text in lines)), schema, table_found=True)
-    if found < MIN_COVERAGE * labelled:
+    if found < MIN_COVERAGE * labelled and not balance_shown(document, schema):
         return False
     for table in document.tables:
         header = [by_id[h].text for h in table.header if h in by_id]
@@ -94,6 +104,63 @@ def structure(document: CanonicalDocument, schema: DocSchema) -> bool:
         ):
             return True
     return False
+
+
+def _balance_labels(schema: DocSchema) -> list[str]:
+    return [
+        words(label) for f in schema.fields if f.name in BALANCE_FIELDS for label in f.labels if words(label)
+    ]
+
+
+def balance_shown(document: CanonicalDocument, schema: DocSchema) -> bool:
+    """A table header or a visible line that starts with one of the schema's opening or closing balance labels."""
+    labels = _balance_labels(schema)
+    if not labels:
+        return False
+    by_id = {b.id: b for b in document.blocks}
+    headers = {words(by_id[h].text) for t in document.tables for h in t.header if h in by_id}
+    if headers & set(labels):
+        return True
+    return any(
+        f" {words(text)} ".startswith(f" {label} ") for _, text in lines_of(document) for label in labels
+    )
+
+
+def running_balance(document: CanonicalDocument, schema: DocSchema) -> bool:
+    """A table whose header names every column of one of the schema's tables and also has a balance column: a
+    header ending in the last word of the schema's balance labels ("Balance", "Running balance"), other than an
+    opening or closing balance label itself."""
+    labels = _balance_labels(schema)
+    ends = {label.split()[-1] for label in labels}
+    tables = [f for f in schema.fields if f.type is FieldType.table and f.columns]
+    by_id = {b.id: b for b in document.blocks}
+    for table in document.tables:
+        header = [by_id[h].text for h in table.header if h in by_id]
+        if not any(all(any(column_role(h, c) for h in header) for c in f.columns) for f in tables):
+            continue
+        for text in map(words, header):
+            if text not in labels and any(text == end or text.endswith(f" {end}") for end in ends):
+                return True
+    return False
+
+
+def balance_decides(
+    document: CanonicalDocument, schemas: dict[str, DocSchema], scores: dict[str, float]
+) -> str | None:
+    """The statement of BALANCE_PAIR when the two are the top two types and the file shows both a running balance
+    column and one of the statement's opening or closing balance labels; an export never prints those balances."""
+    statement, export = BALANCE_PAIR
+    order = ranked(scores)
+    if statement not in schemas or export not in schemas or len(order) < 2:
+        return None
+    if {order[0][0], order[1][0]} != {statement, export}:
+        return None
+    if len(order) > 2 and order[2][1] >= order[1][1]:
+        return None  # a third type ties: the rules are not unsure between exactly these two
+    schema = schemas[statement]
+    if running_balance(document, schema) and balance_shown(document, schema):
+        return statement
+    return None
 
 
 CAPTION_VALUE = re.compile(r"^([a-z][a-z'&/.-]*(?: [a-z][a-z'&/.-]*){0,3})\s*[:#]?\s+(\S.*)$", re.IGNORECASE)
@@ -276,6 +343,11 @@ def classify(
     )
     if (winner := clear_winner(scores)) and explains(shown):
         return found.model_copy(update={"type": winner, "by": "rules"})
+    if statement := balance_decides(document, schemas, scores):
+        balances = evidence(text, schemas[statement], structured[statement], document) | {
+            "running_balance": 1
+        }
+        return found.model_copy(update={"type": statement, "by": "rules", "evidence": balances})
     if ai is not None and lines:
         response = ai.ask(classify_request(schemas, _headings(document), _first_page(lines), ai.model))
         answer = response.output.get("type") if response is not None else None
@@ -298,6 +370,7 @@ def _shown(found: dict[str, int]) -> str:
     k, have, of = found.get("keywords", 0), found.get("fields_found", 0), found.get("fields", 0)
     text = f"{k} keyword{'' if k == 1 else 's'}, {have} of {of} labelled fields"
     text += ", structure" if found.get("structure") else ""
+    text += ", a running balance and a balance label" if found.get("running_balance") else ""
     return text + (", nothing unexplained" if found.get("unexplained", 1) == 0 else "")
 
 
@@ -316,7 +389,9 @@ def path_step(classification: Classification) -> PathStep:
     if c.by == "given":
         detail = "type given"
     elif c.by == "rules":
-        detail = f"rules: {c.type}, score {_score_text(top[1])} against {_score_text(second[1])}"
+        own = c.scores.get(c.type or "", top[1])
+        other = max((s for t, s in c.scores.items() if t != c.type), default=0.0)
+        detail = f"rules: {c.type}, score {_score_text(own)} against {_score_text(other)}"
         detail += f" ({shown})" if shown else ""
     elif c.by == "ai":
         detail = f"AI tie-break between {top[0]} and {second[0]}: {c.type or UNKNOWN}{unclear}"

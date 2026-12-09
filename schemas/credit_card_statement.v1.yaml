@@ -49,13 +49,13 @@ fields:
     question: List every transaction in order. Charges are positive; payments and credits are negative.
     labels: [Transactions, Account activity, Activity]
     columns:
-      - {name: date, type: date, labels: [Date, Transaction date, Trans date, Post date, Posting date, Posted]}
+      - {name: date, type: date, labels: [Date, Trans date, Post date, Posting date, Posted]}
       - {name: description, type: text, labels: [Description, Merchant, Details]}
       - name: amount
         type: money
         labels: [Amount]
         out_labels: [Payments, Credits, Payments and credits, Payments & credits]
-        in_labels: [Charges, Purchases, Purchases and charges]
+        in_labels: [Charges, Purchases and charges]
   - name: promo_rate_ending
     type: yes_no
     question: Does a promotional or introductory rate end within the next two billing periods? A promotion that already ended does not count. UNKNOWN if the statement does not say.

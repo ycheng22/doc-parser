@@ -23,7 +23,7 @@ from docparser.engines.base import (
     scalar_fields,
 )
 from docparser.intake.inspect import XLSX
-from docparser.registry.model import DocSchema, FieldSpec
+from docparser.registry.model import ColumnSpec, DocSchema, FieldSpec
 
 STRUCTURED = {XLSX, "text/csv", "application/json", "application/xml"}
 SKIPPED_TABLES = re.compile(r"pending", re.IGNORECASE)
@@ -106,6 +106,36 @@ def _keyed(field: FieldSpec, document: CanonicalDocument, in_tables: set[str]) -
     return found
 
 
+SIGN_ATTRIBUTE = re.compile(r"^(?:(?P<element>[^/@]+)/)?@(?:type|kind|direction)$", re.IGNORECASE)
+
+
+def _sign_attribute(
+    field: FieldSpec, headers: list[Block], roles: dict[int, tuple[str, str]]
+) -> tuple[int, ColumnSpec] | None:
+    """An XML table's column that carries the sign of a single amount column: a type, kind or direction attribute
+    of the amount element ('amount/@type') or of the row element ('@type'). Its value is read with the column's
+    out and in labels, as a direction column is."""
+    money = [(k, c) for k, (name, role) in roles.items() for c in field.columns if c.name == name]
+    money = [(k, c) for k, c in money if c.type is FieldType.money and (c.out_labels or c.in_labels)]
+    if len(money) != 1 or roles[money[0][0]][1] != "value":
+        return None
+    k_money, column = money[0]
+    for k, header in enumerate(headers):
+        match = SIGN_ATTRIBUTE.match(header.text)
+        if match and match["element"] in (None, headers[k_money].text):
+            return k, column
+    return None
+
+
+def _direction_of(text: str, column: ColumnSpec) -> str | None:
+    """'out' or 'in' when the text is one of the column's out or in labels ("debit", "credit")."""
+    if label_of(text, column.out_labels):
+        return "out"
+    if label_of(text, column.in_labels):
+        return "in"
+    return None
+
+
 def _table(
     field: FieldSpec, table: Table, blocks: dict[str, Block], period: Period, notes: list[str]
 ) -> Candidate | None:
@@ -125,6 +155,7 @@ def _table(
     names = {name for name, _ in roles.values()}
     if names != {c.name for c in field.columns}:
         return None
+    signs = _sign_attribute(field, headers, roles)
     used: list[Block] = list(headers)
     rows = []
     for n, row in enumerate(table.rows, 1):
@@ -156,6 +187,14 @@ def _table(
         elif any(role != "value" for _, role in roles.values()):
             notes.append(f"native: {field.name} row {n} has neither money in nor money out")
             return None
+        elif signs is not None:
+            k, money = signs
+            block = blocks.get(row[k]) if k < len(row) and row[k] else None
+            role = _direction_of(block.text, money) if _usable(block) else None
+            if role and values[money.name] is not None:
+                amount = values[money.name].lstrip("-")
+                values[money.name] = f"-{amount}" if role == "out" else amount
+                used.append(block)
         if all(v is None for v in values.values()):
             continue
         if any(v is None for v in values.values()):

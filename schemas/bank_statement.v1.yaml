@@ -44,7 +44,7 @@ fields:
     question: List every transaction in order. Money out is negative, money in is positive.
     labels: [Transactions, Account activity, Activity]
     columns:
-      - {name: date, type: date, labels: [Date, Transaction date, Posting date, Post date, Posted, Posted date]}
+      - {name: date, type: date, labels: [Date, Posting date, Post date, Posted, Posted date]}
       - {name: description, type: text, labels: [Description, Details, Memo, Payee]}
       - name: amount
         type: money
