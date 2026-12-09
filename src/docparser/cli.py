@@ -67,6 +67,10 @@ def generate(
     out: Path = Path("data/generated"),
     difficulty: str = "plain",
     kind: str = typer.Option("core", "--set", help="core (pay stubs, bank statements, receipts) or breadth"),
+    layouts: str = typer.Option("", "--layouts", help="Only these layouts, such as C,D (default: all five)"),
+    skip_misfits: bool = typer.Option(
+        False, "--skip-misfits", help="Skip a document that does not fit its page instead of stopping"
+    ),
 ) -> None:
     """Generate documents with exact answer keys. --difficulty hard adds long, crowded, rough documents. --set breadth
     makes the phase 4 types (generator/types.py) instead of the core three."""
@@ -78,7 +82,16 @@ def generate(
         raise typer.BadParameter("set is core or breadth")
     if kind == "breadth" and difficulty != "plain":
         raise typer.BadParameter("breadth documents are plain only")
-    typer.echo(f"{build_corpus(seed, per_cell, out, difficulty, kind)} documents in {out.as_posix()}")
+    from docparser.generator.html import LAYOUTS
+
+    chosen = tuple(x.strip().upper() for x in layouts.split(",") if x.strip()) or tuple(LAYOUTS)
+    if bad := [x for x in chosen if x not in LAYOUTS]:
+        raise typer.BadParameter(f"unknown layouts: {', '.join(bad)}")
+    skipped: list[str] = []
+    count = build_corpus(seed, per_cell, out, difficulty, kind, chosen, skip_misfits, skipped)
+    typer.echo(f"{count} documents in {out.as_posix()}")
+    for file in skipped:
+        typer.echo(f"skipped (does not fit its page): {file}")
 
 
 @app.command()
