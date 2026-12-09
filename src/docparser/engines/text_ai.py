@@ -30,13 +30,15 @@ MAX_OUTPUT_TOKENS = 1500
 NOT_GIVEN = "cited a line it was not given"
 NOT_IN_LINE = "quote not in the cited line"
 NOT_IN_QUOTE = "value not in the quote"
-UNSEEN = ("needs_ocr:", "no_text_found:")  # a page OCR did not read, or read and found nothing on
+# text no engine read: a page OCR did not read or found nothing on, a formula cell saved without its value, an
+# embedded picture (DOCX, HTML, Markdown, XLSX) that is never OCR'd
+UNSEEN = ("needs_ocr:", "no_text_found:", "formula_without_value:", "image_not_read:")
 
 
 def saw_everything(document: CanonicalDocument, lines: list[Line], searched: int) -> bool:
     """Every visible line of the document was sent, every page's text was read, and nothing is hidden. Only then
-    does a null answer say the value is not in the document; a retrieval subset, a page OCR could not read or hidden
-    text leave it unknown."""
+    does a null answer say the value is not in the document; a retrieval subset, text no engine read (UNSEEN) or
+    hidden text leave it unknown."""
     return (
         len(lines) == searched == len(lines_of(document))
         and not any(w.startswith(UNSEEN) for w in document.warnings)

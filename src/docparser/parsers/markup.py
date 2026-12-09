@@ -3,6 +3,8 @@
 Locations: HTML elements by an XPath-like path ("/html/body/div[2]/span"), counting same-tag siblings from 1 and
 giving an index only when there is more than one. Markdown blocks as "/block[k]" in reading order, table cells as
 "/table[t]/row[r]/cell[c]", raw HTML (such as comments) as "/html[k]".
+
+Images are not read (no OCR here): their count is the warning image_not_read:<n>, so nothing is reported absent.
 """
 
 import re
@@ -18,6 +20,8 @@ from docparser.intake.inspect import Inspected, Reason, Rejected, decode_text
 
 SKIP = {"script", "style", "noscript", "template", "head", "title", "meta", "link"}
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+IMAGES = "img, svg, canvas, object, embed, input[type=image]"  # drawn content whose text no parser here reads
+_IMG_TAG = re.compile(r"<(img|svg|canvas|object|embed)(?![\w-])", re.IGNORECASE)
 _WHITE = re.compile(
     r"color\s*:\s*(#fff\b|#ffffff\b|white\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))", re.IGNORECASE
 )
@@ -80,9 +84,11 @@ def _direct_text(node: LexborNode) -> str:
 
 
 def _document(
-    inspected: Inspected, blocks: list[Block], tables: list[Table], parser: str
+    inspected: Inspected, blocks: list[Block], tables: list[Table], parser: str, images: int = 0
 ) -> CanonicalDocument:
     warnings = ["hidden_content"] if any(b.hidden for b in blocks) else []
+    if images:
+        warnings.append(f"image_not_read:{images}")
     return CanonicalDocument(
         document_id=inspected.document_id,
         source_name=inspected.path.name,
@@ -171,7 +177,7 @@ def _html(inspected: Inspected, text: str) -> CanonicalDocument:
                     rows=[(r + [None] * width)[:width] for r in grid[1:]],
                 )
             )
-    return _document(inspected, blocks, tables, "selectolax")
+    return _document(inspected, blocks, tables, "selectolax", len(tree.css(IMAGES)))
 
 
 def _inline_text(token) -> tuple[str, str]:
@@ -204,6 +210,10 @@ def _inline_text(token) -> tuple[str, str]:
 
 def _markdown(inspected: Inspected, text: str) -> CanonicalDocument:
     tokens = MarkdownIt("commonmark").enable("table").parse(text)
+    images = 0  # ![...](...) images and raw HTML image tags
+    for token in tokens:
+        for part in (token.children or []) if token.type == "inline" else [token]:
+            images += 1 if part.type == "image" else len(_IMG_TAG.findall(part.content or ""))
     blocks: list[Block] = []
     tables: list[Table] = []
     count = {"block": 0, "html": 0, "table": 0}
@@ -289,4 +299,4 @@ def _markdown(inspected: Inspected, text: str) -> CanonicalDocument:
                         hidden="<!--" in token.content,
                     )
                 )
-    return _document(inspected, blocks, tables, "markdown-it-py")
+    return _document(inspected, blocks, tables, "markdown-it-py", images)

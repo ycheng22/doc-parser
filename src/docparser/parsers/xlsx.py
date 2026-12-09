@@ -1,4 +1,5 @@
-"""XLSX: one block per non-empty cell, with its saved value. Formulas are never calculated."""
+"""XLSX: one block per non-empty cell, with its saved value. Formulas are never calculated. Pictures and charts are
+not read: their count is the warning image_not_read:<n>, so nothing is reported absent."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -112,6 +113,8 @@ def parse_xlsx(inspected: Inspected) -> CanonicalDocument:
         tables += find_tables(grid, f"{sheet.title}!")
     if any(b.hidden for b in blocks):
         warnings.insert(0, "hidden_content")
+    if images := sum(len(ws._images) + len(ws._charts) for ws in formulas.worksheets):
+        warnings.append(f"image_not_read:{images}")
     return CanonicalDocument(
         document_id=inspected.document_id,
         source_name=inspected.path.name,

@@ -269,7 +269,7 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
             inputs_on_ocr=any(f in on_ocr and not agreement[f] for f in inputs),
-            absent=not accepted and spec.name in absent,
+            absent=not candidates[spec.name] and spec.name in absent,  # no engine saw it, not even rejected
         )
         if spec.name in table_rule and color is not Color.red:
             # vision and OCR read the same amounts and dates: green only when every description agrees as well and

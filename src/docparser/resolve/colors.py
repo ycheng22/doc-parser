@@ -7,9 +7,10 @@
 - red, document_does_not_add_up: one unambiguous reading per input on native text, and the check fails
 - red, may_be_misread: a check fails and an input was read by OCR; one reading of the print cannot tell a
   misread from a document that does not add up
-- grey, not_in_document: not read, and text AI searched every visible line of a fully read document and found no
-  value; no check needs the value (a part a sum may count as zero is fine), and the document is not held to at most
-  yellow (resolver.finish takes grey away from a capped field). An engine without AI missing a value proves nothing.
+- grey, not_in_document: no engine proposed any reading (not even one rejected), and text AI searched every
+  visible line of a fully read document and found no value; no check needs the value (a part a sum may count as
+  zero is fine), and the document is not held to at most yellow (resolver.finish takes grey away from a capped
+  field). An engine without AI missing a value proves nothing.
 - no colour: not read, and not shown absent
 A failing warn-only check (no_duplicates: a charge may truly post twice) never makes a field red: it holds the field
 at most yellow.

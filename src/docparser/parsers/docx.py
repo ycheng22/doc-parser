@@ -1,4 +1,5 @@
-"""DOCX in document order: paragraphs with their section heading, and tables. Hidden runs are flagged.
+"""DOCX in document order: paragraphs with their section heading, and tables. Hidden runs are flagged. Pictures are
+not read (no OCR here): their count is the warning image_not_read:<n>, so nothing is reported absent.
 
 Locations: body paragraphs outside tables as Paragraph(index from 1, section); table cells as
 Node("/table[t]/tr[r]/tc[c]"), counting from 1.
@@ -51,6 +52,13 @@ def _split(paragraph: DocxParagraph) -> tuple[str, str]:
     for run in paragraph.runs:
         (hidden if _run_hidden(run, paragraph) else visible).append(run.text)
     return " ".join("".join(visible).split()), " ".join("".join(hidden).split())
+
+
+def _images(document) -> list[str]:
+    """image_not_read:<n> for the pictures in the body (drawings and legacy VML pictures), whose text is never read."""
+    body = document.element.body
+    found = sum(1 for _ in body.iter(f"{W}drawing")) + sum(1 for _ in body.iter(f"{W}pict"))
+    return [f"image_not_read:{found}"] if found else []
 
 
 def parse_docx(inspected: Inspected) -> CanonicalDocument:
@@ -120,6 +128,6 @@ def parse_docx(inspected: Inspected) -> CanonicalDocument:
         pages=1,
         blocks=blocks,
         tables=tables,
-        warnings=["hidden_content"] if any(b.hidden for b in blocks) else [],
+        warnings=(["hidden_content"] if any(b.hidden for b in blocks) else []) + _images(document),
         parser_versions={"python-docx": version("python-docx")},
     )
