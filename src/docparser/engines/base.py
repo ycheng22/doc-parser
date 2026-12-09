@@ -36,8 +36,14 @@ def label_of(text: str, labels: list[str]) -> str | None:
     return None
 
 
+# An XML attribute made a table column ('@type', 'amount/@type'): it may carry a sign, never a column's value.
+ATTRIBUTE_KEY = re.compile(r"^(?:[^/@]+/)?@[^/@]+$")
+
+
 def column_role(header: str, column: ColumnSpec) -> str | None:
-    """'value', 'out' or 'in' when a header names this column."""
+    """'value', 'out' or 'in' when a header names this column. An XML attribute key names no column."""
+    if ATTRIBUTE_KEY.match(header.strip()):
+        return None
     if label_of(header, column.labels):
         return "value"
     if label_of(header, column.out_labels):
