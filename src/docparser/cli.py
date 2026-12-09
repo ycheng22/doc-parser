@@ -1,5 +1,6 @@
 """Command line. Commands only parse arguments and call into modules."""
 
+import json
 from pathlib import Path
 
 import typer
@@ -116,6 +117,12 @@ def evaluate(
     questions: Path | None = typer.Option(
         None, "--questions", help="Add these custom questions (such as config/questions.yaml) and score them"
     ),
+    rates: str | None = typer.Option(
+        None,
+        "--rates",
+        help="A rates file (docparser calibrate), or none for the interim colours without percentages (default: "
+        "config/rates.json if present; without it no value is green)",
+    ),
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
@@ -125,7 +132,10 @@ def evaluate(
     schema: every field of a misclassified document counts as missed; a document of no registered type gets an
     AI-drafted schema (text and vision systems). --hold-out TYPE removes TYPE from the registry the classifier sees,
     to measure drafting on a type the system has never seen. --questions FILE adds each type's custom questions
-    (text and vision systems) and scores each against its answer field's truth, in a section of its own."""
+    (text and vision systems) and scores each against its answer field's truth, in a section of its own. --rates
+    FILE gives each value its measured rate (spec 6.9) and keeps green only where the rate allows it; --rates none
+    shows the interim colours, as before measurement, without percentages (for calibration runs and comparisons with
+    earlier runs). The run folder gets fingerprint.json: the schema, prompt and model versions `calibrate` checks."""
     from random import Random
 
     from docparser.contracts.result import RunResult
@@ -138,6 +148,7 @@ def evaluate(
         drafted_section,
         patterns_section,
         questions_section,
+        rates_section,
         trust_sections,
     )
     from docparser.generator.corpus import read_manifest
@@ -177,6 +188,7 @@ def evaluate(
     if only_files is not None:  # a list of corpus files, such as the tuning subset
         listed = set(only_files.read_text(encoding="utf-8").split())
         truths = [t for t in truths if t.file in listed]
+    chosen_rates, rates_label = _rates(rates)
     ai = _runtime(system, provider, model, len(truths), yes, drafts=classify, questions=bool(asked))
     if system == "baseline":
         by_id = {t.document_id: t for t in truths}
@@ -199,6 +211,7 @@ def evaluate(
                 ai=ai,
                 registry=known,
                 questions=[q for q, _ in asked.get(truth.document_type, [])] or None,
+                rates=chosen_rates,
             )
             if classify and not run.error and run.document_type != truth.document_type:
                 run = run.model_copy(update={"error": f"misclassified as {run.document_type}"})
@@ -219,9 +232,12 @@ def evaluate(
         header["questions"] = f"{questions.as_posix()} ({sum(map(len, asked.values()))} questions)"
     if hold_out is not None:
         header["hold_out"] = f"{hold_out} (removed from the registry)"
+    if system not in {"baseline", "oracle"}:
+        header["rates"] = rates_label
     sections = trust_sections(rows, all_confirmed=system in {"baseline", "oracle"})
     if system not in {"baseline", "oracle"}:
         sections |= patterns_section(rows)
+        sections |= rates_section(rows)
     if classify:
         sections |= classifier_section(rows)
     if classify and ai is not None:
@@ -230,7 +246,42 @@ def evaluate(
         sections |= questions_section(rows, asked)
     if ai is not None:
         sections |= ai_sections(rows)
-    typer.echo(write_report(rows, out, header, sections).as_posix())
+    report = write_report(rows, out, header, sections)
+    if system not in {"baseline", "oracle"}:
+        from docparser.confidence.rates import fingerprint
+        from docparser.pipeline import system_name
+
+        engines = {"native": "native", "text": "text", "vision": "vision"}.get(system, "rules")
+        used = {
+            run.schema_id for _, run, _ in rows if run.schema_id and not run.schema_id.startswith("draft_")
+        }
+        made = fingerprint(
+            sorted(used),
+            ai.model if ai is not None else None,
+            system_name(engines, system in {"ocr", "text", "vision"}),
+        )
+        (out / "fingerprint.json").write_text(json.dumps(made, indent=1) + "\n", encoding="utf-8", newline="")
+    typer.echo(report.as_posix())
+
+
+def _rates(value: str | None):
+    """--rates: (what parse_document takes, what the report header says). Without it, config/rates.json if present,
+    else no rates (no value green); none: the interim colours; a path: that file, which must exist."""
+    from docparser.confidence.rates import RATES, read_rates
+
+    if value is not None and value.lower() == "none":
+        return "interim", "none (interim colours, no percentages)"
+    path = Path(value) if value is not None else RATES
+    if not path.exists():
+        if value is not None:
+            raise typer.BadParameter(f"no rates file at {path.as_posix()}")
+        return None, "no rates file (no percentages, no value green)"
+    try:
+        found = read_rates(path)
+    except ValueError as error:
+        raise typer.BadParameter(f"{path.as_posix()} is not a rates file: {error}") from error
+    shown = path.name if path == RATES else path.as_posix()
+    return found, f"{shown} ({len(found.counts)} pattern levels from {len(found.runs)} runs)"
 
 
 def _runtime(
@@ -288,11 +339,17 @@ def run(
         help="The answer's type for the --ask at the same position: text, date, money, number, percent, yes_no, or "
         "auto (a question starting with is/are/does/... is yes_no, others text)",
     ),
+    rates: str | None = typer.Option(
+        None,
+        "--rates",
+        help="A rates file (docparser calibrate), or none for the interim colours without percentages (default: "
+        "config/rates.json if present; without it no value is green)",
+    ),
 ) -> None:
     """Parse one document and show each value with its colour, evidence and path. Without --ai no AI is used.
     Without --type the document is classified first (with --ai, an AI tie-break where the rules are not clear).
     --ask adds your own question, answered by text AI from a quoted line, at most yellow; the schema's own fields
-    are the same with and without it."""
+    are the same with and without it. --rates as for evaluate: each value shows its measured rate where there is one."""
     from docparser.contracts.values import FieldType
     from docparser.engines.custom import custom_field
     from docparser.pipeline import parse_document
@@ -316,6 +373,7 @@ def run(
         ]
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
+    chosen_rates, _ = _rates(rates)
     runtime = _runtime(ai, provider, model, 1, True, drafts=type is None, questions=bool(ask)) if ai else None
     result = parse_document(
         file,
@@ -325,6 +383,7 @@ def run(
         ai=runtime,
         registry=registry,
         questions=questions or None,
+        rates=chosen_rates,
     )
     said = dict(zip(result.custom, (q.question for q in questions), strict=False))
     if result.cost_usd:
@@ -355,6 +414,8 @@ def run(
         typer.echo(f"warning: {warning}")
     for name, field in result.fields.items():
         colour = f"{field.color.value} ({field.reason.value})" if field.color and field.reason else "not read"
+        if field.confidence is not None:
+            colour += f", {field.confidence.rate:.1%} (n={field.confidence.support})"
         value = field.value if not isinstance(field.value, list) else f"{len(field.value)} rows"
         typer.echo(f"\n{name}: {value}  [{colour}]")
         if name in said:
@@ -370,6 +431,59 @@ def run(
             typer.echo(f"  evidence: {evidence.quote!r} at {where}")
         for step in field.path:
             typer.echo(f"  {step.step.value:<9} {step.status:<8} {step.detail or ''}")
+
+
+@app.command()
+def calibrate(
+    runs: list[Path] = typer.Argument(
+        ..., help="Run folders written by evaluate (each with fingerprint.json)"
+    ),
+    out: Path = typer.Option(Path("config/rates.json"), "--out", help="Where to write the rates file"),
+) -> None:
+    """Build a rates file from calibration runs: for every evidence pattern level, how many values were right out of
+    how many (spec 6.9). Each run is scored again from its results.jsonl against its corpus manifest; every run must
+    have been made with the same prompt and model versions and system, and the same version of any schema two runs
+    share. The file holds pattern levels, counts, versions and run folder names only, never document text."""
+    from docparser.confidence.rates import build_rates, write_rates
+    from docparser.contracts.result import RunResult
+    from docparser.evaluation.compare import score_run
+    from docparser.generator.corpus import read_manifest
+
+    registry, rows, made, splits = load_registry(), [], {}, set()
+    for folder in runs:
+        try:
+            header = json.loads((folder / "report.json").read_text(encoding="utf-8"))["header"]
+            found = json.loads((folder / "fingerprint.json").read_text(encoding="utf-8"))
+            lines = (folder / "results.jsonl").read_text(encoding="utf-8").splitlines()
+        except (OSError, KeyError, ValueError) as error:
+            raise typer.BadParameter(
+                f"{folder.as_posix()}: not an evaluate run with fingerprint.json ({type(error).__name__})"
+            ) from error
+        for key, value in found.items():
+            if made.get(key, value) != value:
+                raise typer.BadParameter(
+                    f"{folder.as_posix()}: made with {key} {value}, other runs with {made[key]}"
+                )
+            made[key] = value
+        splits.add(header["split"])
+        truths = {
+            t.document_id: t for t in read_manifest(Path(header["corpus"])) if t.split == header["split"]
+        }
+        for line in lines:
+            run = RunResult.model_validate_json(line)
+            truth = truths.get(run.document_id)
+            if truth is None:
+                raise typer.BadParameter(
+                    f"{folder.as_posix()}: a result's document is not in its corpus manifest"
+                )
+            rows.append((truth, run, score_run(registry[f"{truth.document_type}.v1"], truth, run)))
+    rates = build_rates(rows, made, [folder.name for folder in runs])
+    write_rates(rates, out)
+    values = sum(total for level, (_, total) in rates.counts.items() if level.count("|") == 1)
+    typer.echo(
+        f"{out.as_posix()}: {len(rates.counts)} pattern levels, {values} values, {len(rows)} documents "
+        f"from {len(runs)} runs (splits: {', '.join(sorted(splits))})"
+    )
 
 
 @app.command()

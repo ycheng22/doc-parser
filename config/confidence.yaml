@@ -1,0 +1,7 @@
+# Measured rates (spec 6.9, confidence/rates.py). Finalized from calibration results.
+# confidence: of the exact one-sided lower bound shown for each value.
+confidence: 0.95
+# green needs a measured lower bound at least this high (and a passing check or independent agreement).
+green_lower_bound: 0.99
+# a pattern level is used only with at least this many calibration examples; else the next broader level.
+min_support: 30

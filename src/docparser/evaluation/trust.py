@@ -169,6 +169,89 @@ def patterns_section(rows: list[Row], top: int = 20) -> dict[str, list[str]]:
     }
 
 
+COLOURS = ("green", "yellow", "red", "grey", "no colour")
+RATE_REASONS = {  # how a cap step written by apply_rates starts, after "at most yellow: "
+    "measured rate": "measured rate below the green threshold",
+    "too few calibration examples": "too few calibration examples",
+    "rates not used": "rates made with other versions",
+    "no measured rates": "no rates file",
+}
+
+
+def rates_section(rows: list[Row]) -> dict[str, list[str]]:
+    """Measured rates as shown (confidence/rates.py), over the scored fields of runs that did not error:
+    - per colour: values, right share (correct or correctly absent), how many show a rate and the mean rate shown;
+    - calibration error: over the pattern levels whose rate was shown, the count-weighted mean of |shown rate -
+      observed right share|, and the share of those values whose level's observed right share is below the rate shown
+      (a lower bound: on a large set it should seldom be above what is observed);
+    - false green: green values not right, over green values, with the exact one-sided 95% upper bound;
+    - why green was lowered by rates, from the cap steps apply_rates writes; and the run warnings about rates."""
+    from docparser.confidence.rates import FINGERPRINT_DIFFERS, INTERIM, NO_RATES, upper_bound
+
+    colours: dict[str, list[float]] = defaultdict(
+        lambda: [0, 0, 0, 0.0]
+    )  # values, right, with a rate, rate sum
+    levels: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0.0])  # values, right, rate shown
+    lowered: dict[str, int] = defaultdict(int)
+    warned: dict[str, int] = defaultdict(int)
+    for _, run, scores in rows:
+        if run.error:
+            continue
+        for warning in run.warnings:
+            for name in (NO_RATES, INTERIM, FINGERPRINT_DIFFERS):
+                warned[name] += warning.split(":")[0] == name
+        for score in scores:
+            result = run.fields.get(score.field)
+            colour = result.color.value if result and result.color else "no colour"
+            right = score.outcome in GOOD
+            c = colours[colour]
+            c[0], c[1] = c[0] + 1, c[1] + right
+            if result is None:
+                continue
+            if (shown := result.confidence) is not None:
+                c[2], c[3] = c[2] + 1, c[3] + shown.rate
+                level = levels[shown.pattern]
+                level[0], level[1], level[2] = level[0] + 1, level[1] + right, shown.rate
+            for step in result.path:
+                detail = (step.detail or "").removeprefix("at most yellow: ")
+                if (
+                    step.step.value == "cap"
+                    and step.status == "used"
+                    and (why := next((w for k, w in RATE_REASONS.items() if detail.startswith(k)), None))
+                ):
+                    lowered[why] += 1
+    measured = sum(n for n, _, _ in levels.values())
+    error = sum(n * abs(rate - right / n) for n, right, rate in levels.values())
+    above = sum(n for n, right, rate in levels.values() if right / n < rate)
+    green, green_right = colours["green"][0], colours["green"][1]
+    wrong_green = int(green - green_right)
+    return {
+        "Measured rates": [
+            "| Colour | Values | Right share | With a rate | Mean rate shown |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {colour} | {int(n)} | {_share(int(right), int(n))} | {int(rated)} "
+                f"| {f'{total / rated:.1%}' if rated else '-'} |"
+                for colour in COLOURS
+                if (n := colours[colour][0]) or colour != "no colour"
+                for _, right, rated, total in [colours[colour]]
+            ),
+            "",
+            f"- calibration error: {error / measured:.4f} over {len(levels)} pattern levels shown ({measured} values); "
+            f"values whose level's right share is below the rate shown: {above} of {measured} ({_share(above, measured)})"
+            if measured
+            else "- calibration error: - (no rate shown)",
+            f"- false green: {wrong_green} of {int(green)} ({_share(wrong_green, int(green))}), exact one-sided 95% "
+            f"upper bound {upper_bound(wrong_green, int(green)):.2%}"
+            if green
+            else "- false green: no green value",
+            "- green lowered by rates: "
+            + (", ".join(f"{why} {n}" for why, n in sorted(lowered.items(), key=lambda i: -i[1])) or "none"),
+            f"- run warnings: {', '.join(f'{name} {warned[name]}' for name in (NO_RATES, INTERIM, FINGERPRINT_DIFFERS))}",
+        ]
+    }
+
+
 AI_ENGINES = ("column_map", "text_ai", "vision_ai")
 
 
