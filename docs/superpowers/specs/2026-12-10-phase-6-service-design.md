@@ -142,13 +142,15 @@ A **run** is one file plus its options (type or classify, engines, OCR on/off, q
   Detail is a short code or count, never document text.
 - `questions`: id, run id, text, answer type, position. *(The user's own question text is stored, since the user
   wrote it; it is still never logged.)*
-- `schema_drafts`: mirrors `~/.docparser/drafts/` for the list and approve screens.
+- Drafts are listed from the drafts folder itself; no table mirrors it. *[Call, at planning.]*
 
 Steps of a run:
 1. **read**: intake and parse (OCR included). Saves the canonical document as JSON under `DOCPARSER_HOME/documents/`
    and records its path. On retry, a saved document is loaded instead of read again.
-2. **extract**: classify, engines, resolver, checks, rates; that is, everything `parse_document` does after parsing.
-3. **questions**: custom questions, if any.
+2. **extract**: classify, engines, resolver, checks, rates and any custom questions; that is, everything
+   `parse_document` does after parsing. *[Call, at planning: questions stay inside this step, as the pipeline
+   already answers them last; a third step would mean a deeper refactor of the engine for no gain. The timeline
+   shows the AI cost per engine task from the result.]*
 
 The pipeline gets one small refactor so the service can call steps 2 and 3 on a saved document: `parse_document`
 becomes `read_document(path)` plus `extract(document, …)`, with `parse_document` kept as the composition so the CLI,
