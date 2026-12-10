@@ -10,7 +10,8 @@ expression could hang the reader), and the other three change how hard the engin
 and must validate as a DocSchema; nothing in it is run. The normal engines then read the drafted fields, and every
 value stays at most yellow because the schema is not measured.
 
-Drafts are saved outside the repo, in ~/.docparser/drafts/, and `approve` copies one into the registry.
+Drafts are saved outside the repo, in ~/.docparser/drafts/, and `approve` copies one into the registry, after the
+same private-word scan as scripts/check_public.py finds nothing in it.
 """
 
 import os
@@ -32,6 +33,7 @@ from docparser.checks.signatures import CONSTANTS, LISTS, OPTIONAL, REQUIRED, pr
 from docparser.contracts.document import CanonicalDocument
 from docparser.contracts.values import FieldType
 from docparser.engines.retrieval import lines_of
+from docparser.privacy import NoPrivateList, has_private, require_list
 from docparser.registry.loader import SchemaError, load_registry, read_schema
 from docparser.registry.model import CheckSpec, ColumnSpec, DocSchema, FieldSpec, reference_types
 
@@ -416,9 +418,29 @@ def save_draft(schema: DocSchema) -> Path:
     raise OSError("too many different drafts for one document")
 
 
-def approve(path: Path, type_id: str, root: Path = Path("schemas")) -> Path:
+def private_parts(schema: DocSchema, type_id: str = "") -> list[str]:
+    """Which parts of a schema hold a word from the private word list ("the id", "the title", "keywords", "field
+    'x'"), by the scan scripts/check_public.py runs. Names the part, never the word."""
+    found = ["the id"] if has_private(type_id) or has_private(schema.id) else []
+    found += ["the title"] if has_private(schema.title) else []
+    found += ["keywords"] if any(has_private(k) for k in schema.keywords) else []
+    for field in schema.fields:
+        texts = [field.name, field.question, field.pattern or "", *field.labels]
+        texts += [t for c in field.columns for t in (c.name, *c.labels, *c.out_labels, *c.in_labels)]
+        if any(has_private(t) for t in texts):
+            found.append(f"field '{field.name}'")
+    return found
+
+
+def approve(path: Path, type_id: str, root: Path = Path("schemas"), private_scan: bool = True) -> Path:
     """Copy a draft into the registry as <type_id>.v1 with origin "approved", after the same validation as
-    `schemas check` passes on the registry with it added. Approved fields stay at most yellow until measured."""
+    `schemas check` passes on the registry with it added, and the private-word scan finds nothing in it (the repo is
+    public). Without a private word list it refuses (fails closed), unless private_scan is False (--no-private-scan),
+    which only warns. Approved fields stay at most yellow until measured."""
+    try:
+        require_list(private_scan)
+    except NoPrivateList as error:
+        raise SchemaError(str(error)) from None
     draft = read_schema(path)
     if not re.fullmatch(rf"{re.escape(draft.key)}(\.\d+)?\.yaml", path.name):
         raise SchemaError(f"{path.name}: file name should be {draft.key}.yaml (or {draft.key}.N.yaml)")
@@ -426,6 +448,10 @@ def approve(path: Path, type_id: str, root: Path = Path("schemas")) -> Path:
         raise SchemaError(f"{path.name}: not a draft (origin {draft.origin})")
     if not NAME.fullmatch(type_id) or type_id.startswith("draft_"):
         raise SchemaError(f"'{type_id}': an id is lowercase letters, digits and _, and not draft_...")
+    if private := private_parts(draft, type_id):
+        raise SchemaError(
+            f"{path.name}: a private word in {', '.join(private)}; not approved, nothing written"
+        )
     root.mkdir(parents=True, exist_ok=True)
     target = root / f"{type_id}.v1.yaml"
     existing = load_registry(root) if any(root.glob("*.yaml")) else {}

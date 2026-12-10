@@ -29,6 +29,12 @@ REQUIRED: dict[str, dict[str, str]] = {
 }
 OPTIONAL: dict[str, dict[str, str]] = {"sum_equals": {"zero_if_absent": "parts"}}
 CONSTANTS: dict[str, set[str]] = {"rate_of": {"rate"}}
+# constants a schema may add; left out of the AI draft's request, which offers CONSTANTS only
+OPTIONAL_CONSTANTS: dict[str, set[str]] = {"rate_of": {"skip_above"}}  # warns, unchecked, above it
+# a failing warn-only check keeps its fields at most yellow and never makes them red; it never confirms or chooses
+WARN_ONLY = {"no_duplicates"}
+# checks that tie a value to others; only these confirm one (an order check such as date_order cannot)
+EQUALITIES = {"sum_equals", "difference_equals", "balance_equals", "amortization", "rate_of", "date_offset"}
 LISTS = {"numbers", "dates", "parts"}
 SHOWN = {
     "number": "numeric field",
@@ -71,7 +77,8 @@ def problems(use: str, args: dict, constants: dict, types: dict[str, str]) -> li
     found += [
         f"check '{use}' needs constant '{c}'" for c in sorted(CONSTANTS.get(use, set())) if c not in constants
     ]
-    found += [f"check '{use}' has no constant '{c}'" for c in constants if c not in CONSTANTS.get(use, set())]
+    allowed = CONSTANTS.get(use, set()) | OPTIONAL_CONSTANTS.get(use, set())
+    found += [f"check '{use}' has no constant '{c}'" for c in constants if c not in allowed]
     for name, value in args.items():
         kind = wanted.get(name)
         if kind is None:
@@ -94,3 +101,15 @@ def problems(use: str, args: dict, constants: dict, types: dict[str, str]) -> li
             if isinstance(parts, list) and any(r not in parts for r in references):
                 found.append(f"check '{use}': zero_if_absent names a field that is not a part")
     return found
+
+
+def warns(check) -> bool:
+    """A CheckResult that warns rather than fails: a failing warn-only check (WARN_ONLY), or a check that could not
+    judge its inputs (`warn`, such as rate_of above its skip_above). It holds its fields at most yellow, never makes
+    them red, and never confirms or chooses a value."""
+    return not check.passed and (check.check in WARN_ONLY or check.warn)
+
+
+def fails(check) -> bool:
+    """A CheckResult that fails: not passed, and not a warning."""
+    return not check.passed and not warns(check)

@@ -78,7 +78,10 @@ def repeat_sections(rows: list[Row], schemas: dict[str, DocSchema], repeats: int
         schema = schemas[f"{truth.document_type}.v1"]
         values = {name: result.value for name, result in run.fields.items()}
         failing = {
-            f for r in run_checks(schema, values, _zero_if_absent(schema)) if not r.passed for f in r.fields
+            f
+            for r in run_checks(schema, values, _zero_if_absent(schema))
+            if not r.passed and not r.warn
+            for f in r.fields
         }
         for s in scores:
             if s.outcome in (Outcome.wrong, Outcome.invented):

@@ -170,6 +170,8 @@ Two failures look alike and must be told apart:
 
 Cross-file checks: pay stub net = bank deposit; loan payment = monthly debit; receipt total = card or bank charge; pay stubs to W-2; duplicate bills.
 
+*Cross-file checks as built (phase 5): only pay stub net pay to a bank deposit 0–1 day after the pay date, and receipt total to a bank charge 0–2 days after the receipt date, within one household's files. A failing link turns the value red ("files disagree") and clears its percentage; a passing link never raises a colour. Loan payment to debit, pay stubs to W-2 and duplicate bills are not built.*
+
 ### 6.9 Confidence and color (§12)
 GPT's formula multiplies five scores, so five strong 0.95s give 0.77, and no score is tied to reality. It is replaced by a **measured rate**: how often values with the same evidence pattern were right.
 
@@ -185,6 +187,17 @@ Pattern = field kind + source (native, OCR, handwriting) + which engines agreed 
 Every color carries its own measured rate: for red, how often the first reading is right; for grey, how often "absent" is right. Values with too few examples to measure, including all unknown-document and custom-question fields, show a color without a percentage.
 
 Thresholds are configuration, finalized from calibration results. Before calibration, colors appear without percentages.
+
+*As built (phase 5):*
+- *The pattern also starts with the interim colour (the colour before rates): colour | kind | source | engines | check. Levels drop engines, then source, then kind. Patterns are pooled across document types; there is no per-type level.*
+- *Fallback (after review fixes): a value shows the lowest lower bound among its levels with at least 30 examples, not the first such level, so a broad pool cannot keep green where a narrower level with data is weaker; levels under 30 are ignored. A yes/no UNKNOWN that cites no line has source `none`. A `rate_of` check above its `skip_above` (Medicare wages over the wage base) warns "above wage base, not checked" and holds its fields at most yellow. The rates and thresholds files are read again when they change.*
+- *Thresholds (`config/confidence.yaml`): 95% one-sided exact (Clopper-Pearson) lower bound, green at 0.99, at least 30 examples per level. A green whose bound is under 99% is shown yellow; the bound is shown floored to one decimal.*
+- *Handwriting cannot be told from print at run time and counts as OCR.*
+- *Grey needs text AI to have searched every visible line, no candidate from any engine, and every page read from a native text layer (any OCR or vision page blocks it). Grey is rare and shows no percentage.*
+- *Values held to at most yellow (AI-picked type, drafted schema, custom question, several documents in one file) have no pattern and no percentage.*
+- *The rates file (`config/rates.json`, `docparser calibrate`) records schema, prompt and model version numbers and the system; a run made otherwise shows no green. It does not record engine code, schema contents or prompt text: a `*.v1.yaml` edited in place without a version bump keeps old rates valid. Rates must be rebuilt after any such change; phase 6 should hash schema contents and prompt text into the fingerprint.*
+- *Values are counted one by one, though checks confirm fields of one document together; rates and the false-green bound therefore assume independent values and are optimistic.*
+- *Results: `docs/results/phase-5-confidence.md`.*
 
 ### 6.10 Evidence store (§11)
 Per field: value, raw value, color, confidence and how many examples support it, evidence locations and quotes, every candidate including losers, the path with skipped steps, check results, schema, prompt and model versions, cost and time.
@@ -265,6 +278,8 @@ The real set never sets the percentages; it tests whether they hold on real docu
 
 **Targets:** false green ≤ 1%; accuracy at least equal to the baseline at no more than 25% of its AI cost. If a target is missed, the real number is published. [Call]
 
+*As built (phase 5): calibration is layouts C and D of the three corpora plus new households in `data/cal2-*` (2,960 documents); the test set is layout E, run once with the rates frozen. The real set is 100 CORD test receipts, 20 CFPB agreements with 10 yes/no questions (labels drafted by a Claude subagent; the owner spot-check of 5 had not come back when published, 0 checked) and 20 IRS W-2 forms as PDF and as scan; no 1099. The W-2 builder imports pypdf only when it runs (the uv `dev` group); without that group it stops with a clear error rather than making pypdf a runtime dependency. On test: false green 0 of 514 values (bound 0.58%), met at value level assuming independent values; at document level 0 of 185 documents, bound 1.61%, not shown under 1%; accuracy below the baseline's by 12–16 points, missed; cost under 25% on hard documents only.*
+
 ## 9. Demo page [Owner]
 
 Static Angular site on Cloudflare Pages under a subdomain the owner already uses publicly, built last, in this order:
@@ -293,6 +308,8 @@ Each phase ends with something that runs and a measured result. Size is relative
 | 7 | Demo | Samples, recorded export, archify pieces, GIF, page, README, deploy | Public page live | M |
 
 *Phase 4 as built: the eight types with plain documents only (no hard set, no handwriting, W-2 only, no checkboxes), 10 documents per cell; the local Claude agent provider moved to phase 6 with the owner's approval. Results: `docs/results/phase-4-breadth.md`.*
+
+*Phase 5 as built: measured rates per evidence pattern, grey, two cross-file links (pay stub to deposit, receipt to charge; a pass never raises a colour), a second calibration set (`data/cal2-*`), and the real set (CORD, CFPB, W-2). Frozen test run: 0 of 514 green values wrong (on 185 documents). Results: `docs/results/phase-5-confidence.md`.*
 
 Until phase 6 the engine is a Python package with a command line. Phases 0–3 are the heart of the project; if time runs short, cut types in phase 4, not phases 0–3 or 5.
 

@@ -13,7 +13,8 @@ class SchemaError(Exception):
 
 
 def read_schema(path: Path) -> DocSchema:
-    """A validated schema from a file, whatever the file is called."""
+    """A validated schema from a file, whatever the file is called. No field in a file may be `custom`: that marks
+    a question asked with --ask, which is never measured."""
     try:
         schema = DocSchema.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     except ValidationError as error:
@@ -21,6 +22,8 @@ def read_schema(path: Path) -> DocSchema:
         raise SchemaError(f"{path.name}: {problems}") from error
     except yaml.YAMLError as error:
         raise SchemaError(f"{path.name}: {error}") from error
+    if custom := [f.name for f in schema.fields if f.custom]:
+        raise SchemaError(f"{path.name}: field '{custom[0]}': custom is set by --ask only")
     return schema
 
 

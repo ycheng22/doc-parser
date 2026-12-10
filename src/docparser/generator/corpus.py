@@ -167,14 +167,22 @@ def build_corpus(
     out: Path,
     difficulty: Difficulty = "plain",
     kind: Literal["core", "breadth"] = "core",
+    layouts: tuple[str, ...] = LAYOUTS,
+    skip_misfits: bool = False,
+    skipped: list[str] | None = None,
 ) -> int:
-    """core: pay stubs, bank statements and receipts. breadth: the types in generator/types.py (plain only)."""
+    """core: pay stubs, bank statements and receipts. breadth: the types in generator/types.py (plain only).
+    layouts: build only these layouts (each keeps its own households and seeds, so the rest of a corpus is unchanged).
+    skip_misfits: a document that does not fit its page is skipped (its path added to `skipped`, if given) and the
+    next one takes its place, instead of stopping."""
+    if unknown := [layout for layout in layouts if layout not in LAYOUTS]:
+        raise ValueError(f"unknown layouts: {', '.join(unknown)}")
     if kind == "breadth" and difficulty != "plain":
         raise ValueError("breadth documents come in plain difficulty only")
     formats = FORMATS if kind == "core" else {name: spec.formats for name, spec in BREADTH.items()}
     truths: list[Truth] = []
     with Renderer() as renderer:
-        for layout in LAYOUTS:
+        for layout in layouts:
             waiting = {(t, f): per_cell for t, kinds in formats.items() for f in kinds}
             documents = (
                 _documents(seed, layout, difficulty) if kind == "core" else _breadth_documents(seed, layout)
@@ -195,7 +203,14 @@ def build_corpus(
                 try:
                     data, places, pages = _make(doc, file_format, layout, rng, renderer, difficulty)
                 except LayoutError as error:
-                    raise LayoutError(f"{difficulty} {path.as_posix()}: {error}") from error
+                    if not skip_misfits:
+                        raise LayoutError(f"{difficulty} {path.as_posix()}: {error}") from error
+                    waiting[doc.document_type, file_format] += (
+                        1  # a document that cannot be laid out is skipped
+                    )
+                    if skipped is not None:
+                        skipped.append(path.as_posix())
+                    continue
                 (out / path).parent.mkdir(parents=True, exist_ok=True)
                 (out / path).write_bytes(data)
                 truths.append(

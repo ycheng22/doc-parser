@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from docparser.checks.library import absent_parts, run_checks
+from docparser.checks.signatures import EQUALITIES, WARN_ONLY, fails, warns
 from docparser.contracts.candidate import Candidate, Engine
 from docparser.contracts.document import Block, BlockKind, CanonicalDocument, Origin
 from docparser.contracts.result import CheckResult, Color, FieldResult, PathStep, Reason, Step
@@ -17,9 +18,9 @@ from docparser.evaluation.compare import _canonical
 from docparser.registry.model import DocSchema, FieldSpec
 from docparser.resolve.colors import color_for
 from docparser.resolve.escalate import agree
+from docparser.resolve.patterns import pattern_levels
 
 MAX_COMBINATIONS = 256
-EQUALITIES = {"sum_equals", "difference_equals", "balance_equals", "amortization", "rate_of", "date_offset"}
 CODE = {Engine.native, Engine.rules, Engine.column_map}
 
 
@@ -214,10 +215,18 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
     }
     zero = absent_parts(schema, values, text) if not ocr_pages else frozenset()
     checks = run_checks(schema, values, zero)
+    # text AI searched every visible line for these and found nothing; a field a check needs is never called absent,
+    # and nothing is called absent unless every page was read from a native text layer
+    absent = (
+        {f for run in runs if run.engine is Engine.text_ai for f in run.absent} - needed_fields(schema)
+        if all_native(document, runs)
+        else set()
+    )
     results = {}
     for spec in schema.fields:
         mine = [c for c in checks if spec.name in c.fields]
-        inputs = {f for c in mine if not c.passed for f in c.fields}
+        inputs = {f for c in mine if fails(c) for f in c.fields}
+        warned = any(warns(c) for c in mine)  # at most yellow, never red
         # one reading per input, of a single value: a table reading or an assumed zero may itself be incomplete
         # and read by code or confirmed by two readings: one AI reading cannot tell a misread from a wrong document
         unambiguous = all(
@@ -229,7 +238,11 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
         )
         # green only from an equality that pins the value, over inputs whose readings agree
         confirming = any(
-            c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+            c.passed
+            and c.exact
+            and c.check in EQUALITIES
+            and not set(c.fields) & (conflict | on_low)
+            and pins(c)
             for c in mine
         ) and not (
             spec.type is FieldType.table and spec.name in on_ocr
@@ -261,15 +274,20 @@ def resolve(document: CanonicalDocument, schema: DocSchema, runs: list[EngineRun
             unambiguous_inputs=unambiguous,
             needs_ocr=bool(ocr_pages),
             inputs_on_ocr=any(f in on_ocr and not agreement[f] for f in inputs),
+            absent=not candidates[spec.name] and spec.name in absent,  # no engine saw it, not even rejected
         )
         if spec.name in table_rule and color is not Color.red:
             # vision and OCR read the same amounts and dates: green only when every description agrees as well and
             # an equality confirms the amounts
             pinned = any(
-                c.passed and c.check in EQUALITIES and not set(c.fields) & (conflict | on_low) and pins(c)
+                c.passed
+                and c.exact
+                and c.check in EQUALITIES
+                and not set(c.fields) & (conflict | on_low)
+                and pins(c)
                 for c in mine
             )
-            green = table_rule[spec.name] and pinned and not ocr_pages
+            green = table_rule[spec.name] and pinned and not ocr_pages and not warned
             color, reason = (Color.green, Reason.confirmed) if green else (Color.yellow, Reason.likely)
         if capped and color is Color.green:
             color, reason = Color.yellow, Reason.likely
@@ -347,7 +365,11 @@ def _choose(
     passing = []
     for combo in combos:
         trial = dict(chosen) | dict(zip(decidable, combo, strict=True))
-        results = run_checks(schema, trial, absent_parts(schema, trial, text))
+        results = [  # a warn-only check, or one that could not judge its inputs, does not choose
+            r
+            for r in run_checks(schema, trial, absent_parts(schema, trial, text))
+            if r.check not in WARN_ONLY and not r.warn
+        ]
         covered = {f for r in results for f in r.fields}
         if results and all(r.passed for r in results) and set(decidable) <= covered:
             passing.append(trial)
@@ -357,9 +379,43 @@ def _choose(
     return chosen, set(), set(many)
 
 
+# page warnings: OCR read the page, or nothing did
+NOT_NATIVE = ("ocr:", "needs_ocr:", "low_ocr:", "no_text_found:")
+
+
+def all_native(document: CanonicalDocument, runs: list[EngineRun]) -> bool:
+    """Grey (not in document) needs every page read from a native text layer: no block OCR read, no page OCR read or
+    left unread (whatever its score), and no field sent to vision. A page read by OCR or vision may hold the value
+    misread or unread, so its absence is not shown. The vision clause is belt and braces: today a field goes to vision
+    only from OCR text (resolve/escalate.py), which the OCR clauses already exclude; it is kept so a later route to
+    vision cannot bring grey back on a page vision read."""
+    return (
+        all(b.origin is Origin.native for b in document.blocks)
+        and not any(w.startswith(NOT_NATIVE) for w in document.warnings)
+        and not any(run.engine is Engine.vision_ai and (run.asked or run.candidates) for run in runs)
+    )
+
+
+def needed_fields(schema: DocSchema) -> set[str]:
+    """Fields some check presumes the document has: every field a check names, except a part the check may count
+    as zero when absent (sum_equals' zero_if_absent)."""
+    found = set()
+    for check in schema.checks:
+        zero = set(check.args.get("zero_if_absent", []))
+        for key, value in check.args.items():
+            if key == "zero_if_absent":
+                continue
+            for reference in [value] if isinstance(value, str) else value:
+                if reference not in zero:
+                    found.add(reference.partition(".")[0])
+    return found
+
+
 def _check_fields(schema: DocSchema) -> set[str]:
     found = set()
     for check in schema.checks:
+        if check.use in WARN_ONLY:
+            continue
         for value in check.args.values():
             for reference in [value] if isinstance(value, str) else value:
                 found.add(reference.partition(".")[0])
@@ -433,18 +489,19 @@ def _path(
 
     ocr = ocr_step(document, ocr_pages)
     if checks:
-        failed = [c.check for c in checks if not c.passed]
+        failed = [c.check for c in checks if fails(c)]
         status = "failed" if failed else "used"
 
+        def outcome(check: CheckResult) -> str:
+            return "passed" if check.passed else "warns" if warns(check) else "failed"
+
         def readings(check: CheckResult) -> str:
-            if check.passed:
+            if check.passed or warns(check):
                 return ""
             two = all(agreement.get(f, False) for f in check.fields)
             return " (inputs confirmed by two readings)" if two else " (one reading)"
 
-        detail = "; ".join(
-            f"{c.check} {'passed' if c.passed else 'failed'}: {c.detail}{readings(c)}" for c in checks
-        )
+        detail = "; ".join(f"{c.check} {outcome(c)}: {c.detail}{readings(c)}" for c in checks)
     else:
         status, detail = "skipped", "no check covers this field, or an input was not read"
     return [
@@ -460,15 +517,19 @@ def _path(
 
 def at_most_yellow(result: FieldResult, reasons: list[str]) -> FieldResult:
     """Hold one field to at most yellow (spec 6.7: never green without measurement). A green value turns yellow;
-    red stays red. The path ends with a cap step naming every reason, and says whether it lowered the colour."""
+    grey (absence is a claim too) turns to no colour; red stays red. The path ends with a cap step naming every
+    reason, and says whether it lowered the colour."""
     if not reasons:
         return result
-    lowered = result.color is Color.green
-    detail = "at most yellow: " + "; ".join(reasons) + (" (was green)" if lowered else "")
+    lowered = result.color in (Color.green, Color.grey)
+    was = f" (was {result.color.value})" if lowered and result.color else ""
+    detail = "at most yellow: " + "; ".join(reasons) + was
     step = PathStep(step=Step.cap, status="used" if lowered else "skipped", detail=detail)
     update: dict = {"path": [*result.path, step]}
-    if lowered:
+    if result.color is Color.green:
         update |= {"color": Color.yellow, "reason": Reason.likely}
+    elif result.color is Color.grey:
+        update |= {"color": None, "reason": None}
     return result.model_copy(update=update)
 
 
@@ -476,15 +537,18 @@ def finish(
     fields: dict[str, FieldResult],
     first: PathStep,
     reasons: list[str],
+    document: CanonicalDocument,
     field_reasons: dict[str, list[str]] | None = None,
 ) -> dict[str, FieldResult]:
     """The last step of a run, after every engine: `first` (the classify step) opens every path, and each field is
     held to at most yellow for the document's `reasons` plus its own `field_reasons`. Applied once at the end, so
-    escalation to AI still sees the uncapped colours and asks no more than it would with the type given."""
+    escalation to AI still sees the uncapped colours and asks no more than it would with the type given. A field the
+    cap did not touch gets its evidence pattern (resolve/patterns.py); a capped one is not measured: []."""
     own = field_reasons or {}
-    return {
-        name: at_most_yellow(
-            result.model_copy(update={"path": [first, *result.path]}), [*reasons, *own.get(name, [])]
-        )
-        for name, result in fields.items()
-    }
+    done = {}
+    for name, result in fields.items():
+        held = [*reasons, *own.get(name, [])]
+        result = at_most_yellow(result.model_copy(update={"path": [first, *result.path]}), held)
+        pattern = [] if held else pattern_levels(result, document)
+        done[name] = result.model_copy(update={"pattern": pattern})
+    return done

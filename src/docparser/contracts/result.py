@@ -24,6 +24,9 @@ class Reason(StrEnum):
     document_does_not_add_up = "document_does_not_add_up"
     may_be_misread = "may_be_misread"  # a check fails and an input was read by OCR: misread or wrong print
     not_in_document = "not_in_document"
+    files_disagree = (
+        "files_disagree"  # a cross-file check failed: no matching deposit or charge in the bank statements
+    )
 
 
 class Step(StrEnum):
@@ -49,6 +52,12 @@ class CheckResult(Model):
     passed: bool
     detail: str
     fields: list[str] = []  # the fields whose values the check covered
+    exact: bool = (
+        True  # False for a pass only inside a check's tolerance (rate_of): it never confirms a value
+    )
+    # a check that could not judge its inputs (rate_of above its skip_above, such as Medicare wages over the wage
+    # base): passed is False and it warns like a warn-only check, holding its fields at most yellow, never red
+    warn: bool = False
 
 
 class Confidence(Model):
@@ -71,6 +80,7 @@ class FieldResult(Model):
     path: list[PathStep] = []
     checks: list[CheckResult] = []
     evidence: list[Evidence] = []  # of the reading that was chosen
+    pattern: list[str] = []  # evidence pattern levels, most specific first; [] = not measurable
 
 
 class RunResult(Model):

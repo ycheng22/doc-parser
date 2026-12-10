@@ -6,6 +6,7 @@
 - wrong but confirmed: given values that are wrong and shown green (the headline: nothing warns the reader)
 - wrong and flagged: given values that are wrong and shown yellow or red
 - evidence at truth: of given values whose truth has a location, the share whose evidence lies at one
+- grey: fields shown "not in document"; scored as today (right when the truth is absent, missed when it is not)
 
 A system without colours (the AI baseline) shows every value as if confirmed.
 """
@@ -48,6 +49,9 @@ def measure(rows: list[Row], *, all_confirmed: bool = False) -> dict:
             result = run.fields.get(score.field) if not run.error else None
             given = result is not None and result.value not in (None, [], "UNKNOWN")
             counts["present"] += present
+            if result is not None and result.color is Color.grey:
+                counts["grey"] += 1
+                counts["grey_right"] += score.outcome is Outcome.correct_absent
             if not given:
                 continue
             counts["given"] += 1
@@ -129,6 +133,126 @@ def ocr_timing(rows: list[Row]) -> list[str]:
     ]
 
 
+PIPE = r" \| "  # a pattern's separator, escaped inside a markdown table cell
+
+
+def patterns_section(rows: list[Row], top: int = 20) -> dict[str, list[str]]:
+    """Grey, and the evidence patterns seen most often (every level of every value, as rates count them): how many
+    values, how many right (correct, or correctly absent; a red value by its chosen reading) and the exact one-sided
+    95% lower bound. Errored runs and fields without a pattern are left out."""
+    from docparser.confidence.rates import lower_bound
+
+    every = measure(rows)
+    counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for _, run, scores in rows:
+        if run.error:
+            continue
+        for score in scores:
+            result = run.fields.get(score.field)
+            for level in result.pattern if result else []:
+                counts[level][0] += score.outcome in GOOD
+                counts[level][1] += 1
+    best = sorted(counts.items(), key=lambda item: (-item[1][1], item[0]))[:top]
+    return {
+        "Patterns": [
+            f"- grey (not in document): {every.get('grey', 0)}, right {every.get('grey_right', 0)} "
+            f"({_share(every.get('grey_right', 0), every.get('grey', 0))})",
+            f"- pattern levels: {len(counts)}; the {len(best)} most common:",
+            "",
+            "| Pattern | Right | Total | Right share | Lower bound (95%) |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {level.replace('|', PIPE)} | {right} | {total} | {_share(right, total)} | {lower_bound(right, total):.1%} |"
+                for level, (right, total) in best
+            ),
+        ]
+    }
+
+
+COLOURS = ("green", "yellow", "red", "grey", "no colour")
+RATE_REASONS = {  # how a cap step written by apply_rates starts, after "at most yellow: "
+    "measured rate": "measured rate below the green threshold",
+    "too few calibration examples": "too few calibration examples",
+    "rates not used": "rates made with other versions",
+    "no measured rates": "no rates file",
+    "not measurable": "not measurable",
+}
+
+
+def rates_section(rows: list[Row]) -> dict[str, list[str]]:
+    """Measured rates as shown (confidence/rates.py), over the scored fields of runs that did not error:
+    - per colour: values, right share (correct or correctly absent), how many show a rate and the mean rate shown;
+    - calibration error: over the pattern levels whose rate was shown, the count-weighted mean of |shown rate -
+      observed right share|, and the share of those values whose level's observed right share is below the rate shown
+      (a lower bound: on a large set it should seldom be above what is observed);
+    - false green: green values not right, over green values, with the exact one-sided 95% upper bound;
+    - why green was lowered by rates, from the cap steps apply_rates writes; and the run warnings about rates."""
+    from docparser.confidence.rates import FINGERPRINT_DIFFERS, INTERIM, NO_RATES, upper_bound
+
+    colours: dict[str, list[float]] = defaultdict(
+        lambda: [0, 0, 0, 0.0]
+    )  # values, right, with a rate, rate sum
+    levels: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0.0])  # values, right, rate shown
+    lowered: dict[str, int] = defaultdict(int)
+    warned: dict[str, int] = defaultdict(int)
+    for _, run, scores in rows:
+        if run.error:
+            continue
+        for warning in run.warnings:
+            for name in (NO_RATES, INTERIM, FINGERPRINT_DIFFERS):
+                warned[name] += warning.split(":")[0] == name
+        for score in scores:
+            result = run.fields.get(score.field)
+            colour = result.color.value if result and result.color else "no colour"
+            right = score.outcome in GOOD
+            c = colours[colour]
+            c[0], c[1] = c[0] + 1, c[1] + right
+            if result is None:
+                continue
+            if (shown := result.confidence) is not None:
+                c[2], c[3] = c[2] + 1, c[3] + shown.rate
+                level = levels[shown.pattern]
+                level[0], level[1], level[2] = level[0] + 1, level[1] + right, shown.rate
+            for step in result.path:
+                detail = (step.detail or "").removeprefix("at most yellow: ")
+                if (
+                    step.step.value == "cap"
+                    and step.status == "used"
+                    and (why := next((w for k, w in RATE_REASONS.items() if detail.startswith(k)), None))
+                ):
+                    lowered[why] += 1
+    measured = sum(n for n, _, _ in levels.values())
+    error = sum(n * abs(rate - right / n) for n, right, rate in levels.values())
+    above = sum(n for n, right, rate in levels.values() if right / n < rate)
+    green, green_right = colours["green"][0], colours["green"][1]
+    wrong_green = int(green - green_right)
+    return {
+        "Measured rates": [
+            "| Colour | Values | Right share | With a rate | Mean rate shown |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {colour} | {int(n)} | {_share(int(right), int(n))} | {int(rated)} "
+                f"| {f'{total / rated:.1%}' if rated else '-'} |"
+                for colour in COLOURS
+                if (n := colours[colour][0]) or colour != "no colour"
+                for _, right, rated, total in [colours[colour]]
+            ),
+            "",
+            f"- calibration error: {error / measured:.4f} over {len(levels)} pattern levels shown ({measured} values); "
+            f"values whose level's right share is below the rate shown: {above} of {measured} ({_share(above, measured)})"
+            if measured
+            else "- calibration error: - (no rate shown)",
+            f"- false green: {wrong_green} of {int(green)} ({_share(wrong_green, int(green))}), exact one-sided 95% "
+            f"upper bound {upper_bound(wrong_green, int(green)):.2%}"
+            if green
+            else "- false green: no green value",
+            "- green lowered by rates: "
+            + (", ".join(f"{why} {n}" for why, n in sorted(lowered.items(), key=lambda i: -i[1])) or "none"),
+            f"- run warnings: {', '.join(f'{name} {warned[name]}' for name in (NO_RATES, INTERIM, FINGERPRINT_DIFFERS))}",
+        ]
+    }
+
+
 AI_ENGINES = ("column_map", "text_ai", "vision_ai")
 
 
@@ -198,9 +322,12 @@ def ai_sections(rows: list[Row]) -> dict[str, list[str]]:
     }
 
 
-def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
+def classifier_section(
+    rows: list[Row], unregistered: set[str] | frozenset[str] = frozenset()
+) -> dict[str, list[str]]:
     """How well the classifier named each document's type: accuracy, how each type was chosen (and how often that
-    choice was right), the confusions, files flagged as holding several documents, and the AI tie-break's cost."""
+    choice was right), the confusions, files flagged as holding several documents, and the AI tie-break's cost. A
+    document of an `unregistered` type (no schema describes it) is right when it came out unknown."""
     documents = len(rows)
     right = 0
     by: dict[str, list[int]] = defaultdict(lambda: [0, 0])
@@ -213,7 +340,7 @@ def classifier_section(rows: list[Row]) -> dict[str, list[str]]:
         found = run.classification
         got = (found.type or "unknown") if found else "not classified"
         how = found.by if found else "not classified"
-        ok = got == truth.document_type
+        ok = got == ("unknown" if truth.document_type in unregistered else truth.document_type)
         right += ok
         by[how][0] += 1
         by[how][1] += ok
@@ -290,11 +417,14 @@ def draft_measures(
         found["unknown"] += unknown
         found["drafted"] += drafted
         found["no_draft"] += unknown and not drafted
-        schema = schemas[f"{truth.document_type}.v1"]
+        schema = schemas.get(
+            f"{truth.document_type}.v1"
+        )  # None: an unregistered type, no scalar truth to recall
         wanted = [
             (spec.type, truth.fields[spec.name].value)
-            for spec in schema.fields
+            for spec in (schema.fields if schema else [])
             if spec.type not in (FieldType.table, FieldType.yes_no)
+            and spec.name in truth.fields
             and isinstance(truth.fields[spec.name].value, str)
         ]
         values = [
@@ -364,7 +494,8 @@ def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
     order each run asked them). right: the answer equals the truth, read as the question's type, or both are absent;
     `with_quote`: answers whose evidence has a line and a quote. A question the run never answered (the document
     was rejected, misclassified or got no usable draft, so it has no answer field) counts as missed, even when the
-    truth is absent: no answer was given."""
+    truth is absent: no answer was given. A question whose answer field the truth leaves out (a real set's label not
+    given) is asked but not scored: `questions` counts every question asked, `scored` those with a truth."""
     found: dict = defaultdict(int)
     for truth, run, _ in rows:
         found["cost"] += run.ai_cost_usd.get("custom_question", 0)
@@ -374,25 +505,30 @@ def question_measures(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
             result = run.fields.get(name) if name and not run.error else None
             value = result.value if result else None
             found["questions"] += 1
+            if value not in (None, [], "UNKNOWN"):
+                found["answered"] += 1
+                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
+            colour = result.color.value if result and result.color else "not read"
+            found[f"colour:{colour}"] += 1
+            if answer_field not in truth.fields:
+                found["not_labelled"] += 1
+                continue
+            found["scored"] += 1
             if result is None:
                 outcome = Outcome.missed
             else:
                 outcome = compare_field(question, truth.fields[answer_field].value, value).outcome
             found[outcome.value] += 1
             found["right"] += outcome in GOOD
-            if value not in (None, [], "UNKNOWN"):
-                found["answered"] += 1
-                found["with_quote"] += any(e.block_ids and e.quote for e in result.evidence)
-            colour = result.color.value if result and result.color else "not read"
-            found[f"colour:{colour}"] += 1
     return dict(found)
 
 
 def question_row(name: str, m: dict) -> str:
-    q = m.get("questions", 0)
+    q = m.get("scored", 0)
     colours = " | ".join(str(m.get(f"colour:{c}", 0)) for c in ("green", "yellow", "red", "not read"))
     return (
-        f"| {name} | {q} | {m.get('answered', 0)} | {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
+        f"| {name} | {m.get('questions', 0)} | {m.get('not_labelled', 0)} | {m.get('answered', 0)} "
+        f"| {_share(m.get('right', 0), q)} | {m.get('correct', 0)} "
         f"| {m.get('correct_absent', 0)} | {m.get('wrong', 0)} | {m.get('invented', 0)} | {m.get('missed', 0)} "
         f"| {colours} | {m.get('with_quote', 0)} of {m.get('answered', 0)} "
         f"| ${m.get('cost', 0) / m['documents'] if m.get('documents') else 0:.5f} |"
@@ -410,10 +546,85 @@ def questions_section(rows: list[Row], asked: dict[str, list[tuple[FieldSpec, st
             "- every answer is at most yellow (custom questions are not measured); the schema's own fields are scored "
             "above, unchanged by the questions",
             "",
-            "| | Questions | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed | Green | Yellow "
-            "| Red | Not read | With line and quote | Question cost per document |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+            "- a question whose answer field the truth leaves out (not labelled) is asked but not scored; accuracy "
+            "is over the scored questions, and answered, with quote and the colours count every question asked",
+            "",
+            "| | Questions | Not labelled | Answered | Accuracy | Right | Right absent | Wrong | Invented | Missed "
+            "| Green | Yellow | Red | Not read | With line and quote | Question cost per document |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
             question_row("all", question_measures(rows, asked)),
             *(question_row(name, question_measures(g, asked)) for name, g in sorted(groups.items())),
         ]
     }
+
+
+def cross_file_rows(rows: list[Row]) -> tuple[list[Row], list]:
+    """Cross-file checks over each truth household's runs (after rates): the rows with their runs updated (values,
+    and so scores, unchanged) in the same order, and every link tried."""
+    from docparser.checks.crossfile import cross_file
+
+    households: dict[str, list[int]] = defaultdict(list)
+    for n, (truth, _, _) in enumerate(rows):
+        households[truth.household].append(n)
+    updated, found = list(rows), []
+    for members in households.values():
+        links, runs = cross_file([rows[n][1] for n in members])
+        found += links
+        for n, run in zip(members, runs, strict=True):
+            updated[n] = (rows[n][0], run, rows[n][2])
+    return updated, found
+
+
+def _truth_links(rows: list[Row]) -> dict[tuple[str, str], bool]:
+    """(check, source document id) -> whether the truth values match, for every link the truth tries."""
+    from docparser.checks.crossfile import BANK, LINKS, match, source_of, statement_of
+
+    households: dict[str, list[Truth]] = defaultdict(list)
+    for truth, _, _ in rows:
+        households[truth.household].append(truth)
+    outcome: dict[tuple[str, str], bool] = {}
+    for truths in households.values():
+        values = {t.document_id: {k: f.value for k, f in t.fields.items()} for t in truths}
+        statements = [
+            s
+            for t in truths
+            if t.document_type == BANK
+            if (s := statement_of(t.document_id, values[t.document_id])) is not None
+        ]
+        for check, link in LINKS.items():
+            sources = [
+                s
+                for t in truths
+                if t.document_type == link.kind
+                if (s := source_of(t.document_id, check, values[t.document_id])) is not None
+            ]
+            for source, row, _ in match(check, sources, statements):
+                outcome[check, source.document] = row is not None
+    return outcome
+
+
+def cross_file_section(rows: list[Row], found: list) -> dict[str, list[str]]:
+    """Per check: links tried on the values read, matched, unmatched; unmatched where the truth values do not match
+    either (a real disagreement, such as a planted wrong net pay) or where the truth does not try the link; matched
+    where the truth does not match; and the links the truth tries, with how many of them the run tried."""
+    from docparser.checks.crossfile import LINKS
+
+    truth = _truth_links(rows)
+    lines = [
+        "| Check | Tried | Matched | Unmatched | Unmatched, truth also unmatched | Unmatched, truth not tried "
+        "| Matched, truth unmatched | Truth links (matched) | Truth links tried by the run |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for check in LINKS:
+        mine = [f for f in found if f.check == check]
+        unmatched = [f for f in mine if not f.passed]
+        tried = {f.source[0] for f in mine}
+        expected = {doc: ok for (c, doc), ok in truth.items() if c == check}
+        lines.append(
+            f"| {check} | {len(mine)} | {len(mine) - len(unmatched)} | {len(unmatched)} "
+            f"| {sum(expected.get(f.source[0]) is False for f in unmatched)} "
+            f"| {sum(f.source[0] not in expected for f in unmatched)} "
+            f"| {sum(expected.get(f.source[0]) is False for f in mine if f.passed)} "
+            f"| {len(expected)} ({sum(expected.values())}) | {len(tried & set(expected))} |"
+        )
+    return {"Cross-file checks": lines}

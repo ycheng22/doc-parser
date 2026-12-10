@@ -16,15 +16,14 @@ import pikepdf
 import pypdfium2
 from PIL import Image
 
+from docparser.privacy import private_pattern
+
 HOME_PATH = re.compile(r"[\\/]+(?:Users|home)[\\/]+[^\\/\s<>]+", re.IGNORECASE)
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 EMAIL_DOMAINS = {"example.com", "users.noreply.github.com"}
 EMAIL_ADDRESSES = {"noreply@anthropic.com"}
 UTF16 = ((b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16"))
 OK_AUTHORS = {"", "doc-parser"}
-PRIVATE_WORDS = Path(
-    os.environ.get("DOCPARSER_PRIVATE_WORDS") or Path.home() / ".docparser" / "private_words.txt"
-)
 PDF_KEYS = ("/Author", "/Creator", "/LastModifiedBy")
 XML_AUTHOR = re.compile(r"<(?:dc:creator|cp:lastModifiedBy)[^>]*>([^<]*)<")
 
@@ -32,19 +31,6 @@ XML_AUTHOR = re.compile(r"<(?:dc:creator|cp:lastModifiedBy)[^>]*>([^<]*)<")
 def git(*args: str) -> str:
     done = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", check=False)
     return done.stdout
-
-
-def private_pattern() -> re.Pattern[str] | None:
-    if not PRIVATE_WORDS.is_file():
-        print("warning: no private word list found", file=sys.stderr)
-        return None
-    lines = PRIVATE_WORDS.read_text(encoding="utf-8").splitlines()
-    words = [w.strip() for w in lines if w.strip() and not w.startswith("#")]
-    if not words:
-        return None
-    return re.compile(
-        r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, words)) + r")(?![A-Za-z0-9])", re.IGNORECASE
-    )
 
 
 def scan_text(

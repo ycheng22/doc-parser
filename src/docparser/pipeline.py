@@ -10,6 +10,7 @@ from typing import Literal
 
 from docparser.ai.runtime import AIRuntime
 from docparser.classify.classifier import classify, given, latest, path_step, yellow_reasons
+from docparser.confidence.rates import Rates, RatesChoice, Thresholds, settle
 from docparser.contracts.candidate import Engine
 from docparser.contracts.classification import Classification
 from docparser.contracts.document import CanonicalDocument
@@ -146,6 +147,8 @@ def parse_document(
     ai: AIRuntime | None = None,
     registry: dict[str, DocSchema] | None = None,
     questions: list[FieldSpec] | None = None,
+    rates: Rates | None | RatesChoice = "default",
+    thresholds: Thresholds | None = None,
 ) -> RunResult:
     """engines="native" runs the native engine alone; "rules" adds rules; "text" adds the column map and text AI;
     "vision" adds vision crops. `ocr=False` leaves scans and photos unread, for the layer comparison. Without `ai`
@@ -156,7 +159,9 @@ def parse_document(
     (drafted, or approved from a draft) holds every value to at most yellow, and skips vision, whose readings have no
     line or quote to check. `questions` (custom fields, engines/custom.py) are answered after everything else, in a
     text AI request of their own, so the schema's own fields are the same with and without them; each answer is at
-    most yellow."""
+    most yellow. Last, measured rates (confidence/rates.py): `rates` "default" uses config/rates.json if present
+    (without it no value is green), "interim" keeps the colours before measurement, without percentages; a Rates or
+    None is used as given (None: no rates). Rates never change what is asked of AI."""
     started = time.perf_counter()
     system = system_name(engines, ocr)
     try:
@@ -220,9 +225,9 @@ def parse_document(
         )
     if schema.origin != "registry":
         reasons.append(NOT_MEASURED[schema.origin])
-    fields = finish(fields, first, reasons, {name: [CUSTOM_NOT_MEASURED] for name in custom})
+    fields = finish(fields, first, reasons, document, {name: [CUSTOM_NOT_MEASURED] for name in custom})
     cost, calls, costs = _ai_totals(ai)
-    return RunResult(
+    result = RunResult(
         run_id=f"{system.removeprefix('no-ai-')}-{document.document_id[:12]}",
         document_id=document.document_id,
         document_type="unknown" if schema.origin == "draft" else schema.id,
@@ -239,3 +244,4 @@ def parse_document(
         draft_file=draft_file,
         custom=list(custom),
     )
+    return settle(result, rates, ai.model if ai is not None else None, thresholds)

@@ -55,4 +55,4 @@ checks:
     constants: {rate: "6.2"}
   - use: rate_of
     args: {base: medicare_wages, part: medicare_tax}
-    constants: {rate: "1.45"}
+    constants: {rate: "1.45", skip_above: "200000"}  # above it, box 6 adds the 0.9% Additional Medicare Tax

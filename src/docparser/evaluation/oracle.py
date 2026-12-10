@@ -21,6 +21,8 @@ def _spoiled(spec: FieldSpec, value: Value) -> Value:
 def oracle(truth: Truth, schema: DocSchema, error_rate: float, rng: Random) -> RunResult:
     fields = {}
     for spec in schema.fields:
+        if spec.name not in truth.fields:
+            continue  # not labelled: not scored
         value = truth.fields[spec.name].value
         if rng.random() < error_rate:
             value = _spoiled(spec, value)

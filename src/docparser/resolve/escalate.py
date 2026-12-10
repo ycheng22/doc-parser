@@ -95,7 +95,9 @@ def escalate(document: CanonicalDocument, schema: DocSchema, results: dict[str, 
         name, value = spec.name, result.value
         cited = [by_id[i] for e in result.evidence for i in e.block_ids if i in by_id]
         ocr = [b for b in cited if b.origin is Origin.ocr]
-        failing = [c for c in result.checks if not c.passed]
+        # a check that could not judge its inputs (CheckResult.warn) casts no doubt on them. Not signatures.fails() on
+        # purpose: a failing no_duplicates still counts here, which keeps AI requests as recorded
+        failing = [c for c in result.checks if not c.passed and not c.warn]
         weak = any(
             (b.ocr_score is not None and b.ocr_score < VISION_BELOW) or b.location.page in low_pages
             for b in ocr

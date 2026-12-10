@@ -6,17 +6,18 @@ from decimal import Decimal
 from docparser.generator.households import DocData, Household, cents, money
 
 # Social Security wage base by year: pay above it is not taxed for Social Security, but all of it is Medicare pay.
-WAGE_BASE = {2021: 142800, 2022: 147000, 2023: 160200, 2024: 168600, 2025: 176100}
+WAGE_BASE = {2021: 142800, 2022: 147000, 2023: 160200, 2024: 168600, 2025: 176100, 2026: 184500}
 MEDICARE_SURTAX_FROM = 200000  # above this, box 6 would also hold the extra 0.9%, so pay stays under it
 
 
-def tax_forms(h: Household, count: int) -> list[DocData]:
+def tax_forms(h: Household, count: int, year: int | None = None) -> list[DocData]:
+    """`year`: the first form's tax year (default: the year before the household's start), then one year earlier each."""
     rng = h.rng("tax_form")
     ein = f"{rng.randint(10, 98)}-{rng.randint(1000000, 9999999)}"
     found: list[DocData] = []
     for i in range(count):
-        year = h.start.year - 1 - i
-        base = WAGE_BASE[year]
+        year_of = (year if year is not None else h.start.year - 1) - i
+        base = WAGE_BASE[year_of]
         if rng.random() < 0.7:  # bonus or stock pay takes the year over the Social Security wage base
             gross = money(rng, base + 500, MEDICARE_SURTAX_FROM - 1000)
         else:
@@ -30,7 +31,7 @@ def tax_forms(h: Household, count: int) -> list[DocData]:
                 household=h.id,
                 number=i,
                 fields={
-                    "tax_year": str(year),
+                    "tax_year": str(year_of),
                     "employer": h.employer.name,
                     "employee": h.person.name,
                     "employer_ein": ein,

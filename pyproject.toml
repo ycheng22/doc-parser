@@ -52,5 +52,6 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 [dependency-groups]
 dev = [
     "pre-commit>=4.7.0",
+    "pypdf>=7.3.1",
     "ruff>=0.17.6",
 ]

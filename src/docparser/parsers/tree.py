@@ -1,4 +1,5 @@
-"""JSON and XML: one block per leaf, located by JSON pointer or XPath; repeated records become a table.
+"""JSON and XML: one block per leaf, located by JSON pointer or XPath; repeated records become a table. An XML
+record's attributes, and those of its leaf children, are columns of that table too ('@type', 'amount/@type').
 
 Numbers keep the text they were written with. XML is read through defusedxml, so a document type declaration or
 entity is refused rather than expanded or fetched.
@@ -105,6 +106,16 @@ def _is_leaf(value: object) -> bool:
     return value is not None and not isinstance(value, dict | list) and str(value).strip() != ""
 
 
+def _attributes(record: Element) -> list[str]:
+    """A record's attributes and its leaf children's, as table keys relative to the record: '@type' on the row
+    element, 'amount/@type' on its amount (a sign carried as type="debit"). Each is also a leaf block of its own."""
+    keys = [f"@{name}" for name, value in record.attrib.items() if value.strip()]
+    for child in record:
+        if not len(child) and (child.text or "").strip():
+            keys += [f"{child.tag}/@{name}" for name, value in child.attrib.items() if value.strip()]
+    return keys
+
+
 def parse_xml(inspected: Inspected) -> CanonicalDocument:
     try:
         root = safe_xml.fromstring(_text(inspected).encode("utf-8"))
@@ -139,6 +150,7 @@ def parse_xml(inspected: Inspected) -> CanonicalDocument:
             records = [(c, p) for c, p in zip(children, paths, strict=True) if c.tag == tag]
             if count >= 2 and all(len(c) for c, _ in records):
                 keys = list(dict.fromkeys(g.tag for c, _ in records for g in c))
+                keys += list(dict.fromkeys(a for c, _ in records for a in _attributes(c)))
                 rows = []
                 for record, record_path in records:
                     found = {
@@ -146,6 +158,7 @@ def parse_xml(inspected: Inspected) -> CanonicalDocument:
                         for g in record
                         if not len(g) and (g.text or "").strip()
                     }
+                    found |= {key: f"{record_path}/{key}" for key in _attributes(record)}
                     rows.append([found.get(k) for k in keys])
                 built.table(f"{path}/{tag}", keys, rows)
 

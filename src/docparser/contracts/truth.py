@@ -7,12 +7,13 @@ from docparser.contracts.locations import Location
 from docparser.contracts.values import Value
 
 Format = Literal["pdf", "scan", "photo", "xlsx", "csv", "json", "xml", "docx", "html", "md"]
-Split = Literal["dev", "calibration", "test"]
+Split = Literal["dev", "calibration", "test", "real"]  # real: real documents, under ~/.docparser/real/
 Difficulty = Literal["plain", "hard"]
 
 
 class TruthField(Model):
-    """value None means the document does not contain it."""
+    """value None means the document does not contain it. A field left out of Truth.fields is not scored (the
+    real set leaves out fields its source does not label)."""
 
     value: Value
     locations: list[Location] = []

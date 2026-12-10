@@ -3,6 +3,10 @@
 Locations: HTML elements by an XPath-like path ("/html/body/div[2]/span"), counting same-tag siblings from 1 and
 giving an index only when there is more than one. Markdown blocks as "/block[k]" in reading order, table cells as
 "/table[t]/row[r]/cell[c]", raw HTML (such as comments) as "/html[k]".
+
+Images are not read (no OCR here): their count is the warning image_not_read:<n>, so nothing is reported absent.
+HTML counts image elements and elements with a CSS background image (inline or from a <style> rule); a spacer image
+(width and height both given and at most 2 px) is not counted.
 """
 
 import re
@@ -18,6 +22,14 @@ from docparser.intake.inspect import Inspected, Reason, Rejected, decode_text
 
 SKIP = {"script", "style", "noscript", "template", "head", "title", "meta", "link"}
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+IMAGES = "img, svg, canvas, object, embed, input[type=image]"  # drawn content whose text no parser here reads
+_IMG_TAG = re.compile(r"<(img|svg|canvas|object|embed)(?![\w-])[^>]*>?", re.IGNORECASE)
+_BACKGROUND_IMAGE = re.compile(r"background(?:-image)?\s*:[^;{}]*url\(", re.IGNORECASE)
+_SIDE_ATTRIBUTE = re.compile(
+    r"(?<![-\w])(width|height)\s*=\s*[\"']?\s*([0-9.]+)\s*(?:px)?[\"'\s/>]", re.IGNORECASE
+)
+_SIDE_STYLE = re.compile(r"(?<![-\w])(width|height)\s*:\s*([0-9.]+)\s*(?:px)?\s*(?:;|$)", re.IGNORECASE)
+SPACER_PX = 2.0  # an image no larger than this on both sides is a spacer, not content
 _WHITE = re.compile(
     r"color\s*:\s*(#fff\b|#ffffff\b|white\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))", re.IGNORECASE
 )
@@ -79,10 +91,59 @@ def _direct_text(node: LexborNode) -> str:
     )
 
 
+def _spacer_sides(sides: dict[str, str]) -> bool:
+    """Width and height both given (px) and both at most SPACER_PX."""
+    try:
+        return {"width", "height"} <= set(sides) and all(
+            float(sides[s]) <= SPACER_PX for s in ("width", "height")
+        )
+    except ValueError:
+        return False
+
+
+def _spacer_tag(tag: str) -> bool:
+    """A raw HTML image tag (<img width="1" height="1">) that is a spacer."""
+    sides = {m[1].lower(): m[2] for m in _SIDE_ATTRIBUTE.finditer(tag + " ")}
+    if style := re.search(r"style\s*=\s*[\"']([^\"']*)", tag):
+        sides |= {m[1].lower(): m[2] for m in _SIDE_STYLE.finditer(style[1])}
+    return _spacer_sides(sides)
+
+
+def _spacer_node(node: LexborNode) -> bool:
+    sides = {k: (node.attributes.get(k) or "").strip().removesuffix("px") for k in ("width", "height")}
+    sides = {k: v for k, v in sides.items() if v}
+    sides |= {m[1].lower(): m[2] for m in _SIDE_STYLE.finditer(node.attributes.get("style") or "")}
+    return _spacer_sides(sides)
+
+
+def _html_images(tree: LexborHTMLParser) -> int:
+    """Image elements that are not spacers, and elements with a CSS background image, inline or set by a <style>
+    rule (each element counted once)."""
+    counted = {node.mem_id for node in tree.css(IMAGES) if not _spacer_node(node)}
+    counted |= {
+        node.mem_id
+        for node in tree.css("[style]")
+        if _BACKGROUND_IMAGE.search(node.attributes.get("style") or "")
+    }
+    for style in tree.css("style"):
+        css = re.sub(r"/\*.*?\*/", "", style.text() or "", flags=re.DOTALL)
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if not _BACKGROUND_IMAGE.search(body):
+                continue
+            for selector in selectors.split(","):
+                try:
+                    counted.update(node.mem_id for node in tree.css(selector.strip()))
+                except Exception:  # a selector this parser does not support: leave it
+                    continue
+    return len(counted)
+
+
 def _document(
-    inspected: Inspected, blocks: list[Block], tables: list[Table], parser: str
+    inspected: Inspected, blocks: list[Block], tables: list[Table], parser: str, images: int = 0
 ) -> CanonicalDocument:
     warnings = ["hidden_content"] if any(b.hidden for b in blocks) else []
+    if images:
+        warnings.append(f"image_not_read:{images}")
     return CanonicalDocument(
         document_id=inspected.document_id,
         source_name=inspected.path.name,
@@ -171,7 +232,7 @@ def _html(inspected: Inspected, text: str) -> CanonicalDocument:
                     rows=[(r + [None] * width)[:width] for r in grid[1:]],
                 )
             )
-    return _document(inspected, blocks, tables, "selectolax")
+    return _document(inspected, blocks, tables, "selectolax", _html_images(tree))
 
 
 def _inline_text(token) -> tuple[str, str]:
@@ -204,6 +265,11 @@ def _inline_text(token) -> tuple[str, str]:
 
 def _markdown(inspected: Inspected, text: str) -> CanonicalDocument:
     tokens = MarkdownIt("commonmark").enable("table").parse(text)
+    images = 0  # ![...](...) images and raw HTML image tags
+    for token in tokens:
+        for part in (token.children or []) if token.type == "inline" else [token]:
+            tags = _IMG_TAG.finditer(part.content or "")
+            images += 1 if part.type == "image" else sum(not _spacer_tag(t[0]) for t in tags)
     blocks: list[Block] = []
     tables: list[Table] = []
     count = {"block": 0, "html": 0, "table": 0}
@@ -289,4 +355,4 @@ def _markdown(inspected: Inspected, text: str) -> CanonicalDocument:
                         hidden="<!--" in token.content,
                     )
                 )
-    return _document(inspected, blocks, tables, "markdown-it-py")
+    return _document(inspected, blocks, tables, "markdown-it-py", images)

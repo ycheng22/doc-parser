@@ -133,7 +133,7 @@ def _bm25(query: list[str], documents: list[list[str]]) -> list[float]:
     scores = []
     for terms in documents:
         found, score = Counter(terms), 0.0
-        for term in set(query):
+        for term in dict.fromkeys(query):  # each term once, in query order: a set's order varies by hash seed
             if term not in found:
                 continue
             idf = math.log(1 + (count - frequency[term] + 0.5) / (frequency[term] + 0.5))

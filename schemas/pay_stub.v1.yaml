@@ -6,7 +6,7 @@ fields:
   - name: employer
     type: text
     question: Which company pays the employee?
-    labels: [Employer, Company, Paid by]
+    labels: [Employer, Paid by]
     required: true
   - name: employee
     type: text

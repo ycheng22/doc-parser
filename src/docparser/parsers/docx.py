@@ -1,9 +1,12 @@
-"""DOCX in document order: paragraphs with their section heading, and tables. Hidden runs are flagged.
+"""DOCX in document order: paragraphs with their section heading, and tables. Hidden runs are flagged. Pictures and
+embedded objects are not read (no OCR here): their count is the warning image_not_read:<n>, so nothing is reported
+absent. A spacer picture (both sides at most 2 px) is not counted.
 
 Locations: body paragraphs outside tables as Paragraph(index from 1, section); table cells as
 Node("/table[t]/tr[r]/tc[c]"), counting from 1.
 """
 
+import re
 from importlib.metadata import version
 
 import docx
@@ -15,6 +18,11 @@ from docparser.contracts.locations import Node, Paragraph
 from docparser.intake.inspect import Inspected
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+EMU_PER_PX = 9525  # 914400 EMU an inch, 96 px an inch
+SPACER_PX = 2.0  # a picture no larger than this on both sides is a spacer, not content
+PX = {"px": 1.0, "pt": 96 / 72, "in": 96.0, "cm": 96 / 2.54, "mm": 96 / 25.4}
+_STYLE_SIDE = re.compile(r"(?<![-\w])(width|height)\s*:\s*([0-9.]+)\s*(px|pt|in|cm|mm)", re.IGNORECASE)
 
 
 def _style_says(style, attribute: str):
@@ -51,6 +59,39 @@ def _split(paragraph: DocxParagraph) -> tuple[str, str]:
     for run in paragraph.runs:
         (hidden if _run_hidden(run, paragraph) else visible).append(run.text)
     return " ".join("".join(visible).split()), " ".join("".join(hidden).split())
+
+
+def _sides(element) -> tuple[float, float] | None:
+    """A picture's width and height in px: a drawing's extent, or a VML shape's style; None when not given."""
+    extent = next(element.iter(f"{WP}extent"), None)
+    if extent is not None:
+        try:
+            return int(extent.get("cx")) / EMU_PER_PX, int(extent.get("cy")) / EMU_PER_PX
+        except (TypeError, ValueError):
+            return None
+    for node in element.iter():
+        sides = {
+            m[1].lower(): float(m[2]) * PX[m[3].lower()]
+            for m in _STYLE_SIDE.finditer(node.get("style") or "")
+        }
+        if "width" in sides and "height" in sides:
+            return sides["width"], sides["height"]
+    return None
+
+
+def _spacer(element) -> bool:
+    sides = _sides(element)
+    return sides is not None and max(sides) <= SPACER_PX
+
+
+def _images(document) -> list[str]:
+    """image_not_read:<n> for the pictures in the body (drawings, legacy VML pictures and embedded objects), whose
+    text is never read; spacers (both sides at most 2 px) are not counted."""
+    body = document.element.body
+    found = sum(
+        not _spacer(element) for tag in ("drawing", "pict", "object") for element in body.iter(f"{W}{tag}")
+    )
+    return [f"image_not_read:{found}"] if found else []
 
 
 def parse_docx(inspected: Inspected) -> CanonicalDocument:
@@ -120,6 +161,6 @@ def parse_docx(inspected: Inspected) -> CanonicalDocument:
         pages=1,
         blocks=blocks,
         tables=tables,
-        warnings=["hidden_content"] if any(b.hidden for b in blocks) else [],
+        warnings=(["hidden_content"] if any(b.hidden for b in blocks) else []) + _images(document),
         parser_versions={"python-docx": version("python-docx")},
     )
