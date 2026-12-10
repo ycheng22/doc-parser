@@ -1,0 +1,14 @@
+{
+ "key": "3e4ab21236a1083b895f40fe5e5f093e07197db3e3467b7be2353447b80c0197",
+ "model": "gpt-6-luna",
+ "prompt_version": "vision.v1",
+ "task": "vision_ai",
+ "output": {
+  "value": "Sage Pennrose",
+  "legible": true
+ },
+ "error": null,
+ "input_tokens": 260,
+ "cached_input_tokens": 0,
+ "output_tokens": 20
+}

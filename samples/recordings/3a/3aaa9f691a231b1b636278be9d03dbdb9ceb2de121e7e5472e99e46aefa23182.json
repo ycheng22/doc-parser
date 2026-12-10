@@ -1,0 +1,22 @@
+{
+ "key": "3aaa9f691a231b1b636278be9d03dbdb9ceb2de121e7e5472e99e46aefa23182",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "employer": {
+   "value": "Halvorwick Dental Group",
+   "line": "L1",
+   "quote": "Halvorwick Dental Group"
+  },
+  "has_pay_correction": {
+   "value": "UNKNOWN",
+   "line": null,
+   "quote": null
+  }
+ },
+ "error": null,
+ "input_tokens": 552,
+ "cached_input_tokens": 0,
+ "output_tokens": 50
+}

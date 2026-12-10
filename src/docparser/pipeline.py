@@ -163,13 +163,54 @@ def parse_document(
     (without it no value is green), "interim" keeps the colours before measurement, without percentages; a Rates or
     None is used as given (None: no rates). Rates never change what is asked of AI."""
     started = time.perf_counter()
-    system = system_name(engines, ocr)
     try:
-        document = parse(inspect(path), ocr=ocr)
+        document = read_document(path, ocr=ocr)
     except Rejected as error:
-        return _rejected(schema, system, f"{error.reason}: {error.message}")
-    except Exception:  # a damaged file that passed intake; the message never carries document text
-        return _rejected(schema, system, f"{Reason.corrupt}: the file is damaged or too complex to read")
+        return _rejected(schema, system_name(engines, ocr), f"{error.reason}: {error.message}")
+    return extract(
+        document,
+        path,
+        schema,
+        engines=engines,
+        ocr=ocr,
+        ai=ai,
+        registry=registry,
+        questions=questions,
+        rates=rates,
+        thresholds=thresholds,
+        started=started,
+    )
+
+
+def read_document(path: Path, *, ocr: bool = True) -> CanonicalDocument:
+    """Intake and parse, OCR included: the slow, deterministic step. Raises Rejected; any other failure becomes
+    Rejected(corrupt), whose message never carries document text."""
+    try:
+        return parse(inspect(path), ocr=ocr)
+    except Rejected:
+        raise
+    except Exception:  # a damaged file that passed intake
+        raise Rejected(Reason.corrupt, "the file is damaged or too complex to read") from None
+
+
+def extract(
+    document: CanonicalDocument,
+    path: Path,
+    schema: DocSchema | None,
+    *,
+    engines: Engines = "rules",
+    ocr: bool = True,
+    ai: AIRuntime | None = None,
+    registry: dict[str, DocSchema] | None = None,
+    questions: list[FieldSpec] | None = None,
+    rates: Rates | None | RatesChoice = "default",
+    thresholds: Thresholds | None = None,
+    started: float | None = None,
+) -> RunResult:
+    """Everything parse_document does after reading, on a read (or saved) document; `path` is the original file, for
+    vision crops; `started` is perf_counter() from before the read (None: now)."""
+    started = time.perf_counter() if started is None else started
+    system = system_name(engines, ocr)
     if ai is not None:
         ai.start_document()
     notes: list[str] = []

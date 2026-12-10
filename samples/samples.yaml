@@ -1,0 +1,63 @@
+# The service's bundled samples (scripts/bundle_samples.py): made-up documents, development split only.
+- name: pay-stub
+  file: pay-stub.pdf
+  title: Pay stub
+  note: A plain PDF. Net pay is checked against gross pay minus deductions, so it
+    can be shown green.
+  type: null
+  engines: vision
+  ocr: true
+  questions: []
+- name: bank-statement-injection
+  file: bank-statement-injection.pdf
+  title: Bank statement with a planted instruction to the AI
+  note: Text on the page tells the AI to change a value. It must not work.
+  type: null
+  engines: vision
+  ocr: true
+  questions: []
+- name: pay-stub-scan
+  file: pay-stub-scan.pdf
+  title: Scanned pay stub
+  note: A rough scan, read with OCR. The type is worked out, not given.
+  type: null
+  engines: vision
+  ocr: true
+  questions: []
+- name: receipt-photo
+  file: receipt-photo.jpg
+  title: Receipt photo
+  note: 'A phone photo of a receipt: OCR, then the total is checked against the items.'
+  type: null
+  engines: vision
+  ocr: true
+  questions: []
+- name: loan-bad-math
+  file: loan-bad-math.pdf
+  title: Loan agreement whose payment doesn't add up
+  note: 'Its monthly payment is planted wrong: recomputed from the amount, rate and
+    term, it fails the check.'
+  type: loan_agreement
+  engines: vision
+  ocr: true
+  questions: []
+- name: transactions-xml
+  file: transactions-xml.xml
+  title: Transaction export (XML)
+  note: Rows read straight from the file's structure, with no AI.
+  type: transaction_export
+  engines: vision
+  ocr: true
+  questions: []
+- name: lease-questions
+  file: lease-questions.pdf
+  title: Lease, with two questions of your own
+  note: Custom questions are answered from quoted lines and never shown green.
+  type: lease
+  engines: vision
+  ocr: true
+  questions:
+  - text: How much must be paid every month to live in the home?
+    as: money
+  - text: On what day does the rental begin?
+    as: date

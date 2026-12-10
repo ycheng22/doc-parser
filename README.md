@@ -3,20 +3,77 @@
 Reads an ordinary person's financial documents (PDF, scan, photo, Excel, CSV, Word and more) and returns values,
 dates and yes/no answers. Every answer shows how sure it is, where it came from, and which steps produced it.
 
-Code reads first. OCR and AI are used only where they are measured to help.
+Code reads first. OCR and AI are used only where they are measured to help. A value is green only when values with
+the same evidence were measured right at least 99% of the time (lower bound); on the frozen test set, 0 of 514 green
+values were wrong.
 
-**Status: phase 0.** Data formats, made-up test documents with exact answer keys, and a measured baseline.
+**Status: phase 6 (service).** The engine runs as an API, a worker and a local app with one command. Next: a live
+server (phase 7), then the public demo page (phase 8).
 
 All documents here are made up. There is no real person's data in this repository.
 
-- [Design](docs/superpowers/specs/2026-11-30-doc-parser-design.md)
-- [Phase 0 baseline result](docs/results/phase-0-baseline.md)
-- [Phase 0 plan](docs/superpowers/plans/2026-12-01-phase-0-contracts-and-truth.md)
+## Run it
 
-## Setup
+You need Docker. Then:
+
+```
+docker compose up
+```
+
+Open http://localhost:8080. The first start builds the backend image (about 1.5 GB, with OCR and CPU-only PyTorch)
+and installs the app's packages, so it takes a few minutes; later starts take about 30 seconds.
+
+Pick one of the seven **samples** on the Runs page: a pay stub, a bank statement with a planted prompt injection, a
+scanned pay stub, a receipt photo, a loan agreement whose numbers do not add up, an XML transaction export, and a
+lease with two custom questions. Their AI answers are recorded in `samples/`, so they run at no cost and with no
+OpenAI key. You can also upload your own file; without paid AI it runs through code and OCR only, and the AI steps
+show as unavailable.
+
+If port 8080 or 8000 is taken (or reserved by Windows), set `DOCPARSER_WEB_PORT` or `DOCPARSER_API_PORT` in `.env`.
+Everything binds to localhost. Data stays in Docker volumes (`docker compose down -v` removes it).
+
+## Paid AI (optional)
+
+Copy `.env.example` to `.env`, set `OPENAI_API_KEY`, and set `DOCPARSER_PAID_AI=on`. Answers the recordings do not
+have are then sent to OpenAI (`gpt-6-luna`) and recorded, so nothing is paid for twice. A new document costs about
+$0.0002 to $0.0005; a custom question about $0.0001.
+
+Spending stops at `DOCPARSER_SERVICE_CEILING_USD` (default $0.05), a total over the whole ledger, and at a hard cap of
+$4.50. No prompt asks before the service spends, so these caps are the guard; use a separate OpenAI project with a
+low limit. The app shows a banner whenever paid AI is on. Do not run paid CLI commands and the paid service at the
+same time against different ledgers.
+
+## Command line
 
 ```
 uv sync
-uv run pre-commit install
-uv run playwright install chromium
+uv run docparser run path/to/file.pdf          # parse one file with code and OCR only
+uv run docparser run file.pdf --ai vision      # add the AI engines, replayed from recordings
+                                               # (--provider openai pays for answers not recorded)
+uv run docparser evaluate --help               # accuracy runs over a data set
+uv run docparser calibrate --help              # rebuild config/rates.json from calibration runs
+uv run docparser budget                        # what the ledger has spent
 ```
+
+For development: `uv run pre-commit install` and `uv run playwright install chromium` (the generator renders
+documents with it).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/docparser/` | the engine: intake, parsers, OCR, classifier, engines, resolver, checks, confidence, AI |
+| `src/docparser/service/` | API, worker, Postgres queue and stores, logs |
+| `web/` | the Angular 21 + Tailwind 4 app |
+| `schemas/`, `prompts/`, `config/` | document types, AI prompts, thresholds and measured rates |
+| `samples/` | the bundled samples and their recorded AI answers |
+| `scripts/` | generators and the public-repo check |
+| `docs/` | design, plans, and measured results per phase |
+
+## Docs
+
+- [Design](docs/superpowers/specs/2026-11-30-doc-parser-design.md) and
+  [phase 6 design](docs/superpowers/specs/2026-12-10-phase-6-service-design.md)
+- Results: [phase 5 confidence](docs/results/phase-5-confidence.md),
+  [phase 6 service](docs/results/phase-6-service.md), and earlier phases in [docs/results](docs/results)
+- [Working rules](docs/working-rules.md)

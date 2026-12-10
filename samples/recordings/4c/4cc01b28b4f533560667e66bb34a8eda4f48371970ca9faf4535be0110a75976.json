@@ -1,0 +1,39 @@
+{
+ "key": "4cc01b28b4f533560667e66bb34a8eda4f48371970ca9faf4535be0110a75976",
+ "model": "gpt-6-luna",
+ "prompt_version": "vision.v1",
+ "task": "vision_ai",
+ "output": {
+  "rows": [
+   {
+    "label": "Federal income tax",
+    "amount": null
+   },
+   {
+    "label": "Social Security",
+    "amount": "$351.90"
+   },
+   {
+    "label": "Medicare",
+    "amount": "$196.55"
+   },
+   {
+    "label": "State income tax",
+    "amount": "$45.97"
+   },
+   {
+    "label": "Medical",
+    "amount": "$110.96"
+   },
+   {
+    "label": "401(k)",
+    "amount": "$44.50"
+   }
+  ],
+  "legible": false
+ },
+ "error": null,
+ "input_tokens": 736,
+ "cached_input_tokens": 0,
+ "output_tokens": 88
+}

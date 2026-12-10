@@ -1,0 +1,76 @@
+# docker compose up: Postgres, the API, the worker and the app at http://localhost:8080.
+# Everything binds to 127.0.0.1. Copy compose.override.example.yaml to compose.override.yaml to share your own
+# recordings and ledger with the service (optional).
+name: docparser
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: docparser
+      POSTGRES_PASSWORD: docparser
+      POSTGRES_DB: docparser
+    # no published port: the api and worker reach it on the compose network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docparser -d docparser"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    image: docparser-backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://docparser:docparser@db:5432/docparser
+    ports:
+      - "127.0.0.1:${DOCPARSER_API_PORT:-8000}:8000"
+    volumes:
+      - docparser-home:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    image: docparser-backend
+    command: ["docparser", "worker"]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://docparser:docparser@db:5432/docparser
+    volumes:
+      - docparser-home:/data
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+  web:
+    image: node:22-alpine
+    working_dir: /web
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npx ng serve --host 0.0.0.0 --port 8080 --poll 2000 --proxy-config proxy.conf.js"]
+    environment:
+      API_URL: http://api:8000
+      NG_CLI_ANALYTICS: "false"
+    ports:
+      - "127.0.0.1:${DOCPARSER_WEB_PORT:-8080}:8080"
+    volumes:
+      - ./web:/web
+      - web-modules:/web/node_modules
+      - web-cache:/web/.angular
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  docparser-home:
+  web-modules:
+  web-cache:

@@ -1,0 +1,27 @@
+{
+ "key": "d3e1d7bd45c317cb0190104004bac4974fb2d71c411ebed805864ae91ae25afd",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "tenant": {
+   "value": "Avery Halloway",
+   "line": "L4",
+   "quote": "Lessee Avery Halloway Move-out date 09/15/2029"
+  },
+  "notice_days": {
+   "value": "30",
+   "line": "L5",
+   "quote": "Property address 798 Mill Pond Dr, Stonebrook Notice period (days) 30"
+  },
+  "rent_can_rise": {
+   "value": "NO",
+   "line": "L12",
+   "quote": "Rent. The rent will stay the same throughout the term, from the start date until the end date. It cannot be raised during that time."
+  }
+ },
+ "error": null,
+ "input_tokens": 1530,
+ "cached_input_tokens": 0,
+ "output_tokens": 122
+}

@@ -80,7 +80,8 @@ def source_of(result: FieldResult, document: CanonicalDocument) -> Source:
         for i in e.block_ids
         if i in by_id
     ]
-    if not cited and result.value == "UNKNOWN":  # a yes/no UNKNOWN cites no block: no reading to place
+    if not cited and result.type is FieldType.yes_no and result.value == "UNKNOWN":
+        # a yes/no UNKNOWN cites no block: no reading to place
         return "none"
     if not cited:
         cited = [b for b in document.blocks if not b.hidden]

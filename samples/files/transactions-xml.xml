@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<export>
+  <summary>
+    <account_ending_in>6051</account_ending_in>
+    <period_start>2024-12-17</period_start>
+    <to>2025-02-15</to>
+  </summary>
+  <transactions>
+    <transaction>
+      <date>2024-12-19</date>
+      <description>FUEL STOP 114</description>
+      <amount>-26.33</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-20</date>
+      <description>MOBILE CHECK DEPOSIT</description>
+      <amount>69.79</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-22</date>
+      <description>TRANSFER TO SAVINGS</description>
+      <amount>-320.84</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-23</date>
+      <description>CARD PURCHASE PELLARD BOOKS ONLINE</description>
+      <amount>-22.71</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-26</date>
+      <description>CARD PURCHASE BRINDLE OAK CAFE</description>
+      <amount>-27.92</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-27</date>
+      <description>STREAMLARK SUBSCRIPTION</description>
+      <amount>-16.13</amount>
+    </transaction>
+    <transaction>
+      <date>2024-12-27</date>
+      <description>REFUND ONLINE ORDER</description>
+      <amount>12.94</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-03</date>
+      <description>CARD PURCHASE MOSSBY PET SUPPLY</description>
+      <amount>-60.23</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-09</date>
+      <description>CARD PURCHASE FUEL STOP 114</description>
+      <amount>-41.93</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-10</date>
+      <description>CARD PURCHASE PELLARD BOOKS ONLINE</description>
+      <amount>-13.15</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-11</date>
+      <description>CARD PURCHASE TARNWICK HARDWARE</description>
+      <amount>-218.17</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-12</date>
+      <description>CARD PURCHASE TARNWICK HARDWARE</description>
+      <amount>-198.83</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-14</date>
+      <description>STREAMLARK SUBSCRIPTION</description>
+      <amount>-13.23</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-16</date>
+      <description>CARD PURCHASE TRELLWAY TRANSIT</description>
+      <amount>-36.27</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-17</date>
+      <description>FUEL STOP 114</description>
+      <amount>-53.21</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-18</date>
+      <description>CARD PURCHASE PELLARD BOOKS ONLINE</description>
+      <amount>-46.17</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-18</date>
+      <description>CARD PURCHASE FUEL STOP 114</description>
+      <amount>-33.60</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-19</date>
+      <description>FERNWAVE INTERNET</description>
+      <amount>-56.43</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-19</date>
+      <description>CARD PURCHASE QUILLFERN MARKET</description>
+      <amount>-92.60</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-25</date>
+      <description>MOBILE CHECK DEPOSIT</description>
+      <amount>114.46</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-26</date>
+      <description>CARD PURCHASE BRINDLE OAK CAFE</description>
+      <amount>-16.59</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-26</date>
+      <description>REFUND ONLINE ORDER</description>
+      <amount>31.63</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-27</date>
+      <description>STREAMLARK SUBSCRIPTION</description>
+      <amount>-12.64</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-27</date>
+      <description>CARD PURCHASE STREAMLARK SUBSCRIPTION</description>
+      <amount>-10.78</amount>
+    </transaction>
+    <transaction>
+      <date>2025-01-29</date>
+      <description>REFUND ONLINE ORDER</description>
+      <amount>69.80</amount>
+    </transaction>
+    <transaction>
+      <date>2025-02-12</date>
+      <description>CARD PURCHASE QUILLFERN MARKET</description>
+      <amount>-74.94</amount>
+    </transaction>
+  </transactions>
+</export>

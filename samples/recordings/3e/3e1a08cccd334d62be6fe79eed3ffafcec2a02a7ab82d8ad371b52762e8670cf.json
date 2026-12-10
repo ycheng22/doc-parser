@@ -1,0 +1,13 @@
+{
+ "key": "3e1a08cccd334d62be6fe79eed3ffafcec2a02a7ab82d8ad371b52762e8670cf",
+ "model": "gpt-6-luna",
+ "prompt_version": "classify.v1",
+ "task": "classify",
+ "output": {
+  "type": "receipt"
+ },
+ "error": null,
+ "input_tokens": 402,
+ "cached_input_tokens": 0,
+ "output_tokens": 12
+}

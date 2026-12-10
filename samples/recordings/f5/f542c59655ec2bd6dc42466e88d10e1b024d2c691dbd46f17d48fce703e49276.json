@@ -1,0 +1,22 @@
+{
+ "key": "f542c59655ec2bd6dc42466e88d10e1b024d2c691dbd46f17d48fce703e49276",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v3",
+ "task": "custom_question",
+ "output": {
+  "q1": {
+   "value": "2,460.00",
+   "line": "L6",
+   "quote": "Rent per month 2,460.00"
+  },
+  "q2": {
+   "value": "09/16/2027",
+   "line": "L3",
+   "quote": "Lessor Wrenfield Property Management Lease start date 09/16/2027"
+  }
+ },
+ "error": null,
+ "input_tokens": 1199,
+ "cached_input_tokens": 0,
+ "output_tokens": 74
+}

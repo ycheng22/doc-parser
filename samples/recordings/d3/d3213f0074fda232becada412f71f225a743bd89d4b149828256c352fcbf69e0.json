@@ -1,0 +1,22 @@
+{
+ "key": "d3213f0074fda232becada412f71f225a743bd89d4b149828256c352fcbf69e0",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "bank": {
+   "value": "Vantor Community Bank",
+   "line": "L1",
+   "quote": "Vantor Community Bank"
+  },
+  "overdraft_fee_charged": {
+   "value": "YES",
+   "line": "L10",
+   "quote": "12/04 OVERDRAFT FEE $35.00 $3,179.72"
+  }
+ },
+ "error": null,
+ "input_tokens": 931,
+ "cached_input_tokens": 0,
+ "output_tokens": 69
+}

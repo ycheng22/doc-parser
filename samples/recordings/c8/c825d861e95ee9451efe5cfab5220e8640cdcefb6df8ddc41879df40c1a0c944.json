@@ -1,0 +1,14 @@
+{
+ "key": "c825d861e95ee9451efe5cfab5220e8640cdcefb6df8ddc41879df40c1a0c944",
+ "model": "gpt-6-luna",
+ "prompt_version": "vision.v1",
+ "task": "vision_ai",
+ "output": {
+  "value": "3 Dec 2025",
+  "legible": true
+ },
+ "error": null,
+ "input_tokens": 302,
+ "cached_input_tokens": 0,
+ "output_tokens": 21
+}

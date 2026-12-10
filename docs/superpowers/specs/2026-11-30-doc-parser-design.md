@@ -37,7 +37,8 @@ Principle, from §18: evidence-grounded parsing, deterministic first, AI as esca
 - A value with no evidence, or a percentage that was not measured.
 - AI inventing a value that is not in the document.
 - AI used where plain code would have been right.
-- Any running cost for the hosted demo.
+- Running cost for the hosted demo above about $1 a month. *(Was "any running cost"; changed in phase 6, when the
+  owner accepted about $0.20 a month of image storage for one full backend image.)*
 
 ## 3. Constraints
 
@@ -198,6 +199,9 @@ Thresholds are configuration, finalized from calibration results. Before calibra
 - *The rates file (`config/rates.json`, `docparser calibrate`) records schema, prompt and model version numbers and the system; a run made otherwise shows no green. It does not record engine code, schema contents or prompt text: a `*.v1.yaml` edited in place without a version bump keeps old rates valid. Rates must be rebuilt after any such change; phase 6 should hash schema contents and prompt text into the fingerprint.*
 - *Values are counted one by one, though checks confirm fields of one document together; rates and the false-green bound therefore assume independent values and are optimistic.*
 - *Results: `docs/results/phase-5-confidence.md`.*
+- *Phase 6: the fingerprint now also holds a hash of the engine source files, the prompt text and each schema's
+  contents (`code`, `prompts`, `schema_sha:<id>`), so editing any of them turns green off until the rates are rebuilt.
+  Service, CLI and app code are not hashed.*
 
 ### 6.10 Evidence store (§11)
 Per field: value, raw value, color, confidence and how many examples support it, evidence locations and quotes, every candidate including losers, the path with skipped steps, check results, schema, prompt and model versions, cost and time.
@@ -206,6 +210,21 @@ Per field: value, raw value, color, confidence and how many examples support it,
 FastAPI, a worker, Postgres as database and job queue (row locking), local file storage, Docker Compose. Steps are saved as events, so a failed job resumes and repeated jobs do no harm. Jobs that keep failing stop in a visible failed state. Structured logs and traces with cost and time per step. Postgres runs in Docker; a connection string switches to Neon. [Call]
 
 API: upload, run status and events, results, add a question, list and approve schemas, evaluation report.
+
+*As built (phase 6, design `docs/superpowers/specs/2026-12-10-phase-6-service-design.md`):*
+- *`docker compose up` runs Postgres 17, the API, the worker (one backend image with OCR and CPU-only PyTorch, 1.52
+  GB) and the Angular dev server from the stock Node image; the backend image is the one Cloud Run will run. Local
+  Postgres is the default; Neon is for the cloud.*
+- *A run has two steps, `read` (saves the canonical document) and `extract` (everything after parsing, custom
+  questions included). Retries after 10 s and 60 s, then `failed`. Idempotency key: file hash, options, engine code
+  hash and the rates file.*
+- *The events table is the trace; logs are JSON lines with allow-listed fields and never carry document text.*
+- *AI in the service replays first; with paid AI on, the service stops at a ledger total
+  (`DOCPARSER_SERVICE_CEILING_USD`) under the $4.50 cap. Postgres ledger and recordings stores and inline jobs
+  (no worker) are ready for the cloud and were checked once on a free Neon project.*
+- *Seven made-up samples ship with their recorded AI answers. Vision crops render to different bytes on Linux, so
+  the scanned sample has recordings for both platforms.*
+- *Cross-file checks stay in the CLI. Results: `docs/results/phase-6-service.md`.*
 
 ### 6.12 Spending guard
 - Code keeps a ledger of every OpenAI call and refuses new ones at $4.50, leaving room for estimate error. Each command prints its estimated cost first and asks before spending over $0.25.
@@ -305,11 +324,15 @@ Each phase ends with something that runs and a measured result. Size is relative
 | 4 | Breadth | Remaining eight types, AI tie-break in classifier, unknown documents, custom questions | All types and one unknown document work | L |
 | 5 | Confidence | Larger calibration set, measured rates, colors, cross-file checks, real set | Frozen test run; false-green rate reported | M |
 | 6 | Service | API, worker and queue, resume and retry, logs and traces, Docker, local app | A clone runs with one command | M |
-| 7 | Demo | Samples, recorded export, archify pieces, GIF, page, README, deploy | Public page live | M |
+| 7 | Live server | Cloud Run (the phase 6 image, inline jobs), Neon, Cloudflare Pages for the app, two GitHub Actions deploys, a per-IP limit; visitors use the samples and their own questions, no uploads | The app runs live at near-zero cost | M |
+| 8 | Demo | Recorded export, archify pieces, GIF, page, README | Public page live | M |
 
 *Phase 4 as built: the eight types with plain documents only (no hard set, no handwriting, W-2 only, no checkboxes), 10 documents per cell; the local Claude agent provider moved to phase 6 with the owner's approval. Results: `docs/results/phase-4-breadth.md`.*
 
 *Phase 5 as built: measured rates per evidence pattern, grey, two cross-file links (pay stub to deposit, receipt to charge; a pass never raises a colour), a second calibration set (`data/cal2-*`), and the real set (CORD, CFPB, W-2). Frozen test run: 0 of 514 green values wrong (on 185 documents). Results: `docs/results/phase-5-confidence.md`.*
+
+*Phase 6 as built: the service and the local app; a clone runs with one command (section 6.11). The old phase 7 was
+split in two: 7 puts the service live, 8 is the demo page. Results: `docs/results/phase-6-service.md`.*
 
 Until phase 6 the engine is a Python package with a command line. Phases 0–3 are the heart of the project; if time runs short, cut types in phase 4, not phases 0–3 or 5.
 

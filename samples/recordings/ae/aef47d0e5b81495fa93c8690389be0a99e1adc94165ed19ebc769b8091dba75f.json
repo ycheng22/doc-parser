@@ -1,0 +1,52 @@
+{
+ "key": "aef47d0e5b81495fa93c8690389be0a99e1adc94165ed19ebc769b8091dba75f",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "employer": {
+   "value": "Tessaline Software Co.",
+   "line": "L1",
+   "quote": "Tessaline Software Co."
+  },
+  "employee": {
+   "value": "Sage Pennrose",
+   "line": "L3",
+   "quote": "Employee' Sage Pennrose"
+  },
+  "pay_date": {
+   "value": "8 Dec 2025.",
+   "line": "L4",
+   "quote": "8 Dec 2025. 20 Nov 2025 3 Dec 2025"
+  },
+  "period_start": {
+   "value": "20 Nov 2025",
+   "line": "L4",
+   "quote": "8 Dec 2025. 20 Nov 2025 3 Dec 2025"
+  },
+  "period_end": {
+   "value": "3 Dec 2025",
+   "line": "L4",
+   "quote": "8 Dec 2025. 20 Nov 2025 3 Dec 2025"
+  },
+  "gross_pay_ytd": {
+   "value": "$79,329.40",
+   "line": "L11",
+   "quote": "Gross earnings $3,170.24 $79,329.40"
+  },
+  "net_pay": {
+   "value": "$2,230.15",
+   "line": "L25",
+   "quote": "Net amount $2,230.15 Net payYTD $55,80538 Previous net pay $2,373.39"
+  },
+  "has_pay_correction": {
+   "value": "UNKNOWN",
+   "line": null,
+   "quote": null
+  }
+ },
+ "error": null,
+ "input_tokens": 1036,
+ "cached_input_tokens": 0,
+ "output_tokens": 271
+}
