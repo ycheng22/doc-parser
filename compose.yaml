@@ -22,13 +22,14 @@ services:
   api:
     build: .
     image: docparser-backend
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
       DATABASE_URL: postgresql://docparser:docparser@db:5432/docparser
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${DOCPARSER_API_PORT:-8000}:8000"
     volumes:
       - docparser-home:/data
     depends_on:
@@ -38,6 +39,7 @@ services:
   worker:
     image: docparser-backend
     command: ["docparser", "worker"]
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -59,7 +61,7 @@ services:
       API_URL: http://api:8000
       NG_CLI_ANALYTICS: "false"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${DOCPARSER_WEB_PORT:-8080}:8080"
     volumes:
       - ./web:/web
       - web-modules:/web/node_modules

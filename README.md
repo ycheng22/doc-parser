@@ -29,6 +29,7 @@ lease with two custom questions. Their AI answers are recorded in `samples/`, so
 OpenAI key. You can also upload your own file; without paid AI it runs through code and OCR only, and the AI steps
 show as unavailable.
 
+If port 8080 or 8000 is taken (or reserved by Windows), set `DOCPARSER_WEB_PORT` or `DOCPARSER_API_PORT` in `.env`.
 Everything binds to localhost. Data stays in Docker volumes (`docker compose down -v` removes it).
 
 ## Paid AI (optional)

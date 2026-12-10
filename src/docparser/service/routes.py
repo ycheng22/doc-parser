@@ -34,9 +34,9 @@ def _run_view(run: dict) -> dict:
 async def _started(run: dict) -> dict:
     """With inline jobs (Cloud Run: no worker), the run is executed in the request."""
     if get_settings().inline_jobs and run["state"] == "queued":
-        from docparser.service.worker import work_one
+        from docparser.service.worker import run_inline
 
-        await run_in_threadpool(work_one, "inline")
+        await run_in_threadpool(run_inline, run["id"])
         run = jobs.get_run(run["id"])
     return _run_view(run)
 
