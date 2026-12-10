@@ -6,6 +6,10 @@ recorded AI answers they need, so a fresh clone replays the AI path at no cost.
 Writes samples/files/, samples/recordings/ and samples/samples.yaml. Never reads the real set: the sources are the
 generated corpora under data/, and a path under ~/.docparser/real/ is refused. Prints how many AI requests had no
 recording; a sample with misses needs its answers recorded first (paid), or another document.
+
+Recordings already in samples/recordings/ are kept (--clean starts over). Vision crops are rendered by pdfium, whose
+bytes differ between Windows and Linux, so a sample with vision crops asks Linux (the Docker image) for answers under
+other keys: record those once inside the container and add them here, and both platforms replay.
 """
 
 import shutil
@@ -116,7 +120,8 @@ def main() -> int:
     real = (home() / "real").resolve()
     files, recordings = OUT / "files", OUT / "recordings"
     shutil.rmtree(files, ignore_errors=True)
-    shutil.rmtree(recordings, ignore_errors=True)
+    if "--clean" in sys.argv:  # otherwise answers recorded elsewhere (Linux vision crops, see below) are kept
+        shutil.rmtree(recordings, ignore_errors=True)
     files.mkdir(parents=True)
     schemas = latest(load_registry(ROOT / "schemas"))
     listed, misses = [], 0
