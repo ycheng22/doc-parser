@@ -22,3 +22,6 @@ data/generated/
 data/hard/
 data/breadth/
 data/cal2-*/
+
+# local stack
+compose.override.yaml

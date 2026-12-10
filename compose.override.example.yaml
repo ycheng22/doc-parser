@@ -1,0 +1,20 @@
+# Optional, for your own machine: copy to compose.override.yaml (git-ignored). It lets the service use the recorded
+# AI answers, OCR cache, drafts and spending ledger you already have in ~/.docparser, and approves schemas straight
+# into this repo's schemas/ for review. It never mounts ~/.docparser/real/.
+#
+# The private word list is mounted read-only so an approval into the repo is scanned, as the CLI does; it stays on
+# your machine and is never copied into the image or the repo. Remove that line if you have no list.
+services:
+  api: &home
+    volumes:
+      - docparser-home:/data
+      - ~/.docparser/recordings:/data/recordings
+      - ~/.docparser/ocr:/data/ocr
+      - ~/.docparser/drafts:/data/drafts
+      - ~/.docparser/ledger.jsonl:/data/ledger.jsonl
+      - ./schemas:/data/schemas
+      - ~/.docparser/private_words.txt:/run/private_words.txt:ro
+    environment:
+      DATABASE_URL: postgresql://docparser:docparser@db:5432/docparser
+      DOCPARSER_PRIVATE_WORDS: /run/private_words.txt
+  worker: *home
