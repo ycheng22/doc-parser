@@ -85,7 +85,7 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
               <th class="py-2 font-normal">File</th>
               <th class="py-2 font-normal">Type</th>
               <th class="py-2 font-normal">State</th>
-              <th class="py-2 font-normal text-right">AI cost</th>
+              <th class="py-2 font-normal text-right" title="OpenAI list price of the answers; replayed answers cost nothing">AI list price</th>
               <th class="py-2 font-normal text-right">Started</th>
             </tr>
           </thead>

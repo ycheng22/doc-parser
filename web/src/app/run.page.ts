@@ -44,8 +44,10 @@ interface Box {
         <h1 class="text-2xl font-semibold tracking-tight">{{ r.file?.name }}</h1>
         <p class="text-muted text-sm">
           @if (r.result; as res) {
-            {{ res.document_type.replaceAll('_', ' ') }}, {{ res.ms / 1000 | number: '1.1-1' }} s, AI
-            \${{ res.cost_usd }}
+            {{ res.document_type.replaceAll('_', ' ') }}, {{ res.ms / 1000 | number: '1.1-1' }} s,
+            <span title="What these AI answers cost at OpenAI's list price. Answers replayed from recordings cost nothing; real spend is in the ledger.">
+              AI at list price \${{ res.cost_usd }}
+            </span>
           }
         </p>
       </div>
@@ -298,7 +300,7 @@ export class RunPage implements OnDestroy {
           ? kind === 'skipped'
             ? 'Read: saved copy'
             : `Read the file ${secs}`
-          : `Extract ${secs}${e && e.ai_calls ? `, ${e.ai_calls} AI calls, $${Number(e.cost_usd).toFixed(4)}` : ''}`;
+          : `Extract ${secs}${e && e.ai_calls ? `, ${e.ai_calls} AI answers, $${Number(e.cost_usd).toFixed(4)} list price` : ''}`;
       return {
         step,
         kind,

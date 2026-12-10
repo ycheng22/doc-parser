@@ -27,22 +27,20 @@ def pool() -> ConnectionPool:
 
 
 def migrate() -> list[str]:
-    """Apply what is new; returns the names applied."""
+    """Apply what is new; returns the names applied. One transaction with a transaction-level lock, so it is also
+    safe through a transaction pooler such as Neon's, where a session lock and its unlock can reach different
+    server connections."""
     applied: list[str] = []
-    with pool().connection() as conn:
-        conn.execute("select pg_advisory_lock(%s)", (LOCK_ID,))
-        try:
-            conn.execute(
-                "create table if not exists schema_migrations (name text primary key, at timestamptz default now())"
-            )
-            done = {row["name"] for row in conn.execute("select name from schema_migrations")}
-            for path in sorted(MIGRATIONS.glob("*.sql")):
-                if path.name in done:
-                    continue
-                with conn.transaction():
-                    conn.execute(path.read_text(encoding="utf-8"))
-                    conn.execute("insert into schema_migrations (name) values (%s)", (path.name,))
-                applied.append(path.name)
-        finally:
-            conn.execute("select pg_advisory_unlock(%s)", (LOCK_ID,))
+    with pool().connection() as conn, conn.transaction():
+        conn.execute("select pg_advisory_xact_lock(%s)", (LOCK_ID,))
+        conn.execute(
+            "create table if not exists schema_migrations (name text primary key, at timestamptz default now())"
+        )
+        done = {row["name"] for row in conn.execute("select name from schema_migrations")}
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            if path.name in done:
+                continue
+            conn.execute(path.read_text(encoding="utf-8"))
+            conn.execute("insert into schema_migrations (name) values (%s)", (path.name,))
+            applied.append(path.name)
     return applied
