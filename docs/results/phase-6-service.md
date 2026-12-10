@@ -13,14 +13,20 @@ ran end to end with their AI answers replayed at $0.
 - **Worker and queue**: Postgres with `FOR UPDATE SKIP LOCKED`, a 5-minute lease renewed while running, `LISTEN/NOTIFY`
   plus a short poll. A step that raises is retried after 10 s and 60 s, then the run is `failed` with its error code.
   Rejected files and "AI unavailable" are results, not failures.
-- **Resume**: two steps, `read` and `extract`. `read` saves the canonical document; a retry or a new question loads
-  it and skips the read.
+- **Resume**: two steps, `read` and `extract`. `read` saves the canonical document, keyed by the file and the engine
+  code; a retry or a new question loads it and skips the read, and a parser or OCR change reads the file again. A new
+  question is asked alongside the run's earlier ones. Running out of memory while reading is a retryable failure, not
+  a damaged file.
+- **Limits**: a request body is refused from its `Content-Length` before it is read: 25 MB for an upload (plus the
+  form's headers), 1 MB for anything else. The run page follows a run live and falls back to checking every 2 s
+  if the live connection drops.
 - **Idempotency**: the same file with the same options, engine code and rates gives the existing run, unless the
   caller asks for a fresh one.
 - **Logs and traces**: JSON lines with allow-listed fields only; an exception is logged by its type name. The events
   table is the trace (step, kind, time, cost, AI calls), drawn in the app as a strip of steps.
 - **Docker**: one backend image for the API and the worker (OCR and CPU-only PyTorch included), Postgres 17, and the
-  Angular dev server from the stock Node 22 image. No port is published except 127.0.0.1:8000 and 127.0.0.1:8080.
+  Angular dev server from the stock Node 22 image. No port is published except 127.0.0.1:8000 and 127.0.0.1:8080
+  (both can be changed in `.env`).
 - **App**: Angular 21 with Tailwind 4: runs (upload, samples, list), run (document left with evidence boxes, fields
   right with colour, measured rate, evidence and path), document types (registered and drafts), accuracy report.
 - **Cloud-ready parts** for phase 7: saved documents, Postgres ledger and recordings stores, inline jobs

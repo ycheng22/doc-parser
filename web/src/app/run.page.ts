@@ -259,6 +259,7 @@ export class RunPage implements OnDestroy {
   question = '';
   answerAs = 'auto';
   private stream: EventSource | null = null;
+  private timer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     effect(() => this.load(this.id()));
@@ -313,6 +314,7 @@ export class RunPage implements OnDestroy {
 
   private load(id: string): void {
     this.stream?.close();
+    clearTimeout(this.timer);
     this.api.run(id).subscribe({
       next: (r) => {
         this.run.set(r);
@@ -341,10 +343,29 @@ export class RunPage implements OnDestroy {
         this.loadDocument(r);
       });
     });
-    source.onerror = () => source.close();
+    source.onerror = () => {
+      source.close();
+      this.poll(id);
+    };
+  }
+  /** The live connection dropped: check the run every 2 s until it ends. */
+  private poll(id: string): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.api.run(id).subscribe({
+        next: (r) => {
+          if (id !== this.id()) return;
+          this.run.set(r);
+          this.loadDocument(r);
+          if (r.state === 'queued' || r.state === 'running') this.poll(id);
+        },
+        error: () => this.poll(id),
+      });
+    }, 2000);
   }
   ngOnDestroy(): void {
     this.stream?.close();
+    clearTimeout(this.timer);
   }
 
   select(name: string): void {

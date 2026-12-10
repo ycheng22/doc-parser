@@ -15,10 +15,10 @@ from pydantic import BaseModel
 
 from docparser.service import jobs
 from docparser.service.jobs import QuestionIn, RunOptions
+from docparser.service.limits import MAX_UPLOAD
 from docparser.service.settings import ROOT, get_settings
 
 router = APIRouter(prefix="/api")
-MAX_UPLOAD = 25 * 1024 * 1024
 
 
 def _run_view(run: dict) -> dict:
@@ -131,14 +131,14 @@ async def events(run_id: str, stream: bool = False, after: int = 0):
 @router.get("/runs/{run_id}/document")
 def document(run_id: str) -> dict:
     """The saved document's pages and blocks, for the evidence view."""
-    from docparser.service.steps import document_path
+    from docparser.service.steps import saved_document
 
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
     file = jobs.get_file(found["file_id"])
-    path = document_path(file["sha256"], found["options"].get("ocr", True))
-    if not path.exists():
+    path = saved_document(file["sha256"], found["options"].get("ocr", True))
+    if path is None:
         raise HTTPException(404, "not read yet")
     saved = json.loads(path.read_text(encoding="utf-8"))
     return {
@@ -167,7 +167,14 @@ async def add_questions(run_id: str, body: Questions) -> dict:
     options = RunOptions(**found["options"])
     if options.engines not in ("text", "vision"):
         options.engines = "vision"
-    options.questions = body.questions
+    earlier = [QuestionIn(text=q["text"], as_=q["answer_type"]) for q in jobs.questions_of(run_id)]
+    seen = {q.text.strip().lower() for q in earlier}
+    added = []
+    for q in body.questions:  # a repeat of an earlier question, in any case or type, is not asked twice
+        if q.text.strip().lower() not in seen:
+            seen.add(q.text.strip().lower())
+            added.append(q)
+    options.questions = earlier + added  # the new run answers the earlier questions too
     options.fresh = False
     run = jobs.enqueue(found["file_id"], options, reuse_document_of=run_id)
     return await _started(run)

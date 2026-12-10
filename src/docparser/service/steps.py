@@ -39,7 +39,21 @@ def schema_for(type_id: str | None, schemas: dict[str, DocSchema]) -> DocSchema 
 
 
 def document_path(sha: str, ocr: bool) -> Path:
-    return get_settings().home / "documents" / f"{sha}.{'ocr' if ocr else 'no-ocr'}.json"
+    """Keyed by the engine code too, so a parser or OCR fix reads the file again rather than reusing the old parse."""
+    from docparser.confidence.rates import code_hash
+
+    return get_settings().home / "documents" / f"{sha}.{code_hash()}.{'ocr' if ocr else 'no-ocr'}.json"
+
+
+def saved_document(sha: str, ocr: bool) -> Path | None:
+    """For the document view: this code's copy, else the newest older one (a run made before a code change)."""
+    current = document_path(sha, ocr)
+    if current.exists():
+        return current
+    older = sorted(
+        current.parent.glob(f"{sha}.*.{'ocr' if ocr else 'no-ocr'}.json"), key=lambda p: p.stat().st_mtime
+    )
+    return older[-1] if older else None
 
 
 def _questions(run_id: str) -> list:
@@ -68,6 +82,8 @@ def execute(run: dict) -> RunResult:
         try:
             document = read_document(path, ocr=options.ocr)
         except Rejected as error:
+            if isinstance(error.__context__, MemoryError):  # not a damaged file: let the run be retried
+                raise MemoryError from None
             jobs.event(run["id"], "read", "finished", ms=_ms(started), code=f"rejected:{error.reason}")
             return _rejected(
                 schema, system_name(options.engines, options.ocr), f"{error.reason}: {error.message}"
