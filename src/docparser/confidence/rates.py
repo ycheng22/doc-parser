@@ -2,7 +2,7 @@
 
 A rates file (config/rates.json, built by `docparser calibrate` from calibration runs) holds, for every pattern level
 (resolve/patterns.py), how many values were right out of how many, and the fingerprint of what made them: schema,
-prompt and model versions, and the system. It holds no document text. `apply_rates` runs last in the pipeline: each
+prompt and model versions, hashes of the schema files, the prompt text and the engine code, and the system. It holds no document text. `apply_rates` runs last in the pipeline: each
 measurable value gets the lowest lower bound among its pattern levels with enough examples (so a broad level cannot
 show a higher rate than a narrower one measured as weaker), and a green value is lowered to yellow when that bound is
 under the green threshold, when no level has enough examples, when the rates were made with other versions, or when
@@ -10,6 +10,7 @@ there are no rates at all. Nothing else changes colour: yellow, red and grey sta
 are, and only lose their percentage when there is none to show.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -187,11 +188,78 @@ def prompt_versions() -> dict[str, str]:
     return {f"prompt:{name}": version.split(".", 1)[1] for name, version in found.items()}
 
 
+# Source whose change can change a value: hashed into every fingerprint, so rates made with other engine code show no
+# green. Not hashed: the ledger and recordings (where answers are kept, not what they are), the command line,
+# evaluation, generator, real set, baseline and the service.
+ENGINE_CODE = (
+    "parsers",
+    "ocr",
+    "intake",
+    "classify",
+    "engines",
+    "resolve",
+    "checks",
+    "confidence",
+    "registry",
+    "contracts",
+    "pdfium.py",
+    "pipeline.py",
+    "privacy.py",
+    "ai/types.py",
+    "ai/runtime.py",
+    "ai/openai_provider.py",
+    "ai/prices.py",
+)
+SCHEMA_KEYS = ("schema:", "schema_sha:")
+
+
+def _text_hash(paths: list[Path], base: Path) -> str:
+    """12 hex of SHA-256 over each file's relative path and text, line endings normalised (Windows and Linux agree)."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda p: p.relative_to(base).as_posix()):
+        digest.update(path.relative_to(base).as_posix().encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
+        digest.update(b"\0")
+    return digest.hexdigest()[:12]
+
+
+@cache
+def code_hash() -> str:
+    package = Path(__file__).parents[1]
+    files: list[Path] = []
+    for part in ENGINE_CODE:
+        path = package / part
+        files.extend(sorted(path.rglob("*.py")) if path.is_dir() else [path])
+    return _text_hash(files, package)
+
+
+@cache
+def prompts_hash() -> str:
+    folder = ROOT / "prompts"
+    return _text_hash(sorted(folder.glob("*.md")), folder)
+
+
+def _schema_hash(key: str) -> str:
+    path = ROOT / "schemas" / f"{key}.yaml"
+    return _text_hash([path], path.parent) if path.exists() else "unknown"
+
+
 def fingerprint(schemas: list[str], model: str | None, system: str) -> dict[str, str]:
-    """What a run's values were made with: each schema key (pay_stub.v1) as schema:pay_stub -> v1, every prompt's
-    version, the model (none without AI) and the system (ai-vision, no-ai-ocr, ...)."""
+    """What a run's values were made with: each schema key (pay_stub.v1) as schema:pay_stub -> v1 and
+    schema_sha:pay_stub -> a hash of its file, every prompt's version, a hash of all prompt text, a hash of the engine
+    code, the model (none without AI) and the system (ai-vision, no-ai-ocr, ...)."""
     found = {f"schema:{key.rsplit('.', 1)[0]}": key.rsplit(".", 1)[1] for key in schemas if "." in key}
-    return {**found, **prompt_versions(), "model": model or "none", "system": system}
+    hashes = {f"schema_sha:{key.rsplit('.', 1)[0]}": _schema_hash(key) for key in schemas if "." in key}
+    return {
+        **found,
+        **hashes,
+        **prompt_versions(),
+        "prompts": prompts_hash(),
+        "code": code_hash(),
+        "model": model or "none",
+        "system": system,
+    }
 
 
 def run_fingerprint(schema_ids: list[str], model: str | None, system: str) -> dict[str, str]:
@@ -209,10 +277,10 @@ def merge_fingerprints(found: list[tuple[str, dict[str, str]]]) -> dict[str, str
     if not found:
         raise ValueError("no runs")
     first_name, first = found[0]
-    shared = {k: v for k, v in first.items() if not k.startswith("schema:")}
+    shared = {k: v for k, v in first.items() if not k.startswith(SCHEMA_KEYS)}
     merged = dict(first)
     for name, made in found[1:]:
-        own = {k: v for k, v in made.items() if not k.startswith("schema:")}
+        own = {k: v for k, v in made.items() if not k.startswith(SCHEMA_KEYS)}
         if set(own) != set(shared):
             missing = sorted(set(shared) ^ set(own))
             raise ValueError(
@@ -228,7 +296,7 @@ def merge_fingerprints(found: list[tuple[str, dict[str, str]]]) -> dict[str, str
 def differences(made: dict[str, str], running: dict[str, str]) -> list[str]:
     """Where the running versions differ from the ones the rates were made with: a key with another value or missing
     on one side. Schemas the run does not use are not compared."""
-    keys = set(running) | {key for key in made if not key.startswith("schema:")}
+    keys = set(running) | {key for key in made if not key.startswith(SCHEMA_KEYS)}
     return [
         f"{key} {made.get(key, 'missing')} -> {running.get(key, 'missing')}"
         for key in sorted(keys)
