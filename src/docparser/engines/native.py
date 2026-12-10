@@ -131,6 +131,21 @@ def _sign_attribute(
     return (own + row, column) if own or row else None
 
 
+def _not_a_sign(signs: tuple[list[int], ColumnSpec], table: Table, blocks: dict[str, Block]) -> bool:
+    """A type attribute none of whose values is money in or money out (type="POS", "ATM") says what kind of
+    transaction a row is, not its direction: it is not a sign, and the amounts keep their own signs. When some values
+    are directions and some are not, it stays a sign attribute, and the row that is neither stops the table, as
+    before: that file is ambiguous."""
+    places, column = signs
+    values = [
+        block.text
+        for row in table.rows
+        for k in places
+        if k < len(row) and row[k] and _usable(block := blocks.get(row[k]))
+    ]
+    return bool(values) and not any(_direction_of(text, column) for text in values)
+
+
 def _direction_of(text: str, column: ColumnSpec) -> str | None:
     """'out' or 'in' when the text is one of the column's out or in labels ("debit", "credit")."""
     if label_of(text, column.out_labels):
@@ -160,6 +175,11 @@ def _table(
     if names != {c.name for c in field.columns}:
         return None
     signs = _sign_attribute(field, headers, roles)
+    if signs is not None and _not_a_sign(signs, table, blocks):
+        notes.append(
+            f"native: {field.name} attribute '{', '.join(headers[k].text for k in signs[0])}' is not a sign"
+        )
+        signs = None
     used: list[Block] = list(headers)
     rows = []
     for n, row in enumerate(table.rows, 1):
