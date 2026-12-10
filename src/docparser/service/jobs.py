@@ -59,7 +59,12 @@ def file_for(path: Path, name: str) -> dict:
             "on conflict (sha256) do nothing",
             (new_id(), sha, Path(name).name[:200], path.stat().st_size, str(path)),
         )
-        return conn.execute("select * from files where sha256 = %s", (sha,)).fetchone()
+        row = conn.execute("select * from files where sha256 = %s", (sha,)).fetchone()
+        if not Path(row["stored_path"]).exists():  # the stored copy is gone (a wiped volume): use this one
+            row = conn.execute(
+                "update files set stored_path = %s where id = %s returning *", (str(path), row["id"])
+            ).fetchone()
+        return row
 
 
 def get_file(file_id: str) -> dict | None:
