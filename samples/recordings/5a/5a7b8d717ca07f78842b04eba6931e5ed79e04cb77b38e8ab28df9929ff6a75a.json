@@ -1,0 +1,35 @@
+{
+ "key": "5a7b8d717ca07f78842b04eba6931e5ed79e04cb77b38e8ab28df9929ff6a75a",
+ "model": "gpt-6-luna",
+ "prompt_version": "column_map.v2",
+ "task": "column_map",
+ "output": {
+  "table_field": null,
+  "columns": [
+   {
+    "index": 0,
+    "column": null,
+    "role": null
+   },
+   {
+    "index": 1,
+    "column": null,
+    "role": null
+   },
+   {
+    "index": 2,
+    "column": null,
+    "role": null
+   },
+   {
+    "index": 3,
+    "column": null,
+    "role": null
+   }
+  ]
+ },
+ "error": null,
+ "input_tokens": 443,
+ "cached_input_tokens": 0,
+ "output_tokens": 65
+}

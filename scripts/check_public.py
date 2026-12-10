@@ -91,7 +91,10 @@ def check_file(path: Path, private: re.Pattern[str] | None) -> list[str]:
         found += [f"{path}:0: {p}" for p in metadata_problems(path)]
     except Exception as error:  # an unreadable file must not pass silently
         found.append(f"{path}:0: metadata unreadable ({type(error).__name__})")
-    third_party = path.parent.name == "fonts" and path.name.endswith("-OFL.txt")  # authors' notices, verbatim
+    # authors' notices and npm's lockfile (package metadata, including maintainers' addresses), verbatim
+    third_party = (
+        path.parent.name == "fonts" and path.name.endswith("-OFL.txt")
+    ) or path.name == "package-lock.json"
     found += [
         f"{path}:{n}: {category}"
         for n, category in scan_text(readable(path), private, emails_allowed=third_party)

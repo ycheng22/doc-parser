@@ -1,0 +1,47 @@
+{
+ "key": "b2720cc72acaee34d358b77a3d91b86222a50dfdb3d3b356c94ed83de5610d71",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "lender": {
+   "value": "Tamarack Financial Services",
+   "line": "L3",
+   "quote": "Creditor Tamarack Financial Services Loan amount $20,100.00"
+  },
+  "loan_amount": {
+   "value": "$20,100.00",
+   "line": "L3",
+   "quote": "Creditor Tamarack Financial Services Loan amount $20,100.00"
+  },
+  "apr": {
+   "value": "24%",
+   "line": "L12",
+   "quote": "Promise to pay. You promise to pay us the loan amount, plus interest at the annual percentage rate shown above,"
+  },
+  "term_months": {
+   "value": "24",
+   "line": "L5",
+   "quote": "Agreement date: 11/13/2026 Number of monthly payments 24"
+  },
+  "monthly_payment": {
+   "value": "$1,049.27",
+   "line": "L6",
+   "quote": "Payment amount $1,049.27"
+  },
+  "prepayment_penalty": {
+   "value": "UNKNOWN",
+   "line": null,
+   "quote": null
+  },
+  "variable_rate": {
+   "value": "YES",
+   "line": "L67",
+   "quote": "Rate adjustment. The interest rate on this loan may increase or decrease as the index rises or falls."
+  }
+ },
+ "error": null,
+ "input_tokens": 2099,
+ "cached_input_tokens": 0,
+ "output_tokens": 229
+}

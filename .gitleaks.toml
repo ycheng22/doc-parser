@@ -1,0 +1,11 @@
+# Gitleaks: the default rules, plus one narrow exception. A recorded AI answer (samples/recordings/) names its request
+# by a SHA-256 hash in "key", which the generic API-key rule mistakes for a secret. Only that line shape, only there.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "recorded answers are named by a request hash"
+paths = ['''^samples/recordings/[0-9a-f]{2}/[0-9a-f]{64}\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"key": "[0-9a-f]{64}",?$''']
+condition = "AND"
