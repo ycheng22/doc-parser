@@ -1,0 +1,33 @@
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400..700;1,400&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #f3f5f7;
+  --color-sheet: #ffffff;
+  --color-ink: #18222d;
+  --color-muted: #5b6875;
+  --color-rule: #c9d3dd;
+  --color-action: #2f5d8a;
+  --color-ok: #1e7b4f;
+  --color-doubt: #a86b0c;
+  --color-bad: #b4372f;
+  --color-none: #6e7a86;
+}
+
+html {
+  font-feature-settings: 'tnum' 1;
+}
+body {
+  @apply bg-paper text-ink font-sans antialiased;
+}
+:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
