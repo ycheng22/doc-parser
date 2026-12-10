@@ -111,6 +111,8 @@ way. Phase 6 measured Neon from the owner's PC at about 56 ms per list call, so 
 
 ### 5.4 Code changes in the service
 
+0. None of these touch a file in the engine code hash (`ENGINE_CODE` in `confidence/rates.py`), so the rates and
+   their green stay valid.
 1. **Document store.** `steps.document_path` / `saved_document` move behind a small store with `read(key)`,
    `write(key, text)` and `newest(prefix)`. The file store (today's behaviour, under `home/documents`) stays the
    default. When `DOCPARSER_DOCUMENTS_BUCKET` is set, a Cloud Storage store is used, with the local disk as a cache
@@ -119,11 +121,11 @@ way. Phase 6 measured Neon from the owner's PC at about 56 ms per list call, so 
 2. **Document view after a cold start.** If no saved document exists for a sample's file, `/runs/{id}/document`
    reads the file again (samples are inside the image), saves it, and serves it, rather than returning 404.
 3. **Public mode** (`DOCPARSER_PUBLIC=on`):
-   - `POST /api/files` and `POST /api/schemas/drafts/{name}/approve` return 403 "not available on the public demo".
-   - `POST /api/runs` accepts only a file that belongs to a bundled sample.
-   - `GET /api/runs` lists only runs without visitor questions; a run with questions is reachable by its id (16 hex
-     characters, random). Visitors' questions are never listed for others.
-   - A request may add at most 3 questions; each is already capped at 300 characters.
+   - `POST /api/files`, `POST /api/runs` and `POST /api/schemas/drafts/{name}/approve` return 403 "not available on
+     the public demo". Visitors start runs only from samples.
+   - `GET /api/runs` lists only runs not made by adding questions (`reuse_document_of is null`); a run made by adding
+     questions is reachable by its id (16 hex characters, random). Visitors' questions are never listed for others.
+   - A request may add at most 3 questions, and a run may carry at most 10; each is already capped at 300 characters.
    - The rate limit below is on.
 4. **Rate limit and daily cap.** An "AI run" is a request that **creates a new run**: a sample run, `POST /runs`, new
    questions, or a retry. A request that returns an existing run (the idempotency hit) is free, so the seven sample
@@ -163,8 +165,8 @@ way. Phase 6 measured Neon from the owner's PC at about 56 ms per list call, so 
 - Both: `concurrency` set so two deploys never overlap; `permissions` minimal (`contents: read`, `id-token: write`
   for the API deploy only); no run on pull requests, so a fork cannot reach the deploy credentials.
 - GitHub holds no Google key. Secrets: `CLOUDFLARE_API_TOKEN` (Pages edit on the one account only). Variables: the
-  Workload Identity provider name, the deploy service account, the GCP project id, the Cloudflare account id and the
-  API URL.
+  Workload Identity provider name, the deploy service account, the GCP project id and the Cloudflare account id. The
+  API URL is not secret and is committed in the app's production environment file.
 - The deploy service account can: push to the one Artifact Registry repository, deploy the one Cloud Run service,
   and act as the runtime service account. Nothing else.
 
