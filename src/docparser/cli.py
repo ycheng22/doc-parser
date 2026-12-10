@@ -652,6 +652,14 @@ def budget() -> None:
 
 
 @app.command()
+def worker() -> None:
+    """Run the service's worker: take runs from the Postgres queue (DATABASE_URL) until stopped."""
+    from docparser.service.worker import run_forever
+
+    run_forever()
+
+
+@app.command()
 def baseline(
     corpus: Path = Path("data/generated"),
     split: str = "dev",
