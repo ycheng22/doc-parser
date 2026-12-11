@@ -7,8 +7,9 @@ Code reads first. OCR and AI are used only where they are measured to help. A va
 the same evidence were measured right at least 99% of the time (lower bound); on the frozen test set, 0 of 514 green
 values were wrong.
 
-**Status: phase 6 (service).** The engine runs as an API, a worker and a local app with one command. Next: a live
-server (phase 7), then the public demo page (phase 8).
+**Status: phase 7 (live server).** The engine runs as an API, a worker and a local app with one command, and live at
+https://docparser.vectorlab.me, where you can run the bundled samples and ask your own questions about them (no
+uploads; a few AI runs per visitor). Next: the public demo page (phase 8).
 
 All documents here are made up. There is no real person's data in this repository.
 

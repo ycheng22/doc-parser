@@ -28,3 +28,4 @@ compose.override.yaml
 
 # cf CLI local cache (account details)
 .cloudflare/
+.wrangler/
