@@ -62,7 +62,8 @@ export class App implements OnDestroy {
   /** Shown while the first health check has not answered after 3 s (a cold start on the live server). */
   readonly waking = signal(false);
   private answered = false;
-  private timer = setInterval(() => this.load(), 10000);
+  /** Once a minute, and not while the tab is hidden: each check wakes the database, which then cannot sleep. */
+  private timer = setInterval(() => document.hidden || this.load(), 60000);
   private wakeTimer = setTimeout(() => this.waking.set(!this.answered), 3000);
 
   constructor() {

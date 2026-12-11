@@ -144,6 +144,10 @@ def run(run_id: str) -> dict:
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
+    if get_settings().inline_jobs and found["state"] in ("queued", "running"):
+        # no worker: a run whose request died with its instance (out of memory, a deploy, the timeout) would show as
+        # running forever; once its lease is over it fails, and the page offers Retry
+        found = jobs.give_up_stale(run_id) or found
     return _run_view(found)
 
 

@@ -133,7 +133,10 @@ export class RunsPage implements OnDestroy {
   readonly message = signal('');
   type: string | null = null;
   engines = 'vision';
-  private timer = setInterval(() => this.loadRuns(), 4000);
+  /** The list is checked again only while a run on it is still going, and not while the tab is hidden. */
+  private timer = setInterval(() => {
+    if (!document.hidden && this.runs().some((r) => r.state === 'queued' || r.state === 'running')) this.loadRuns();
+  }, 4000);
 
   constructor() {
     this.api.samples().subscribe((s) => this.samples.set(s));
