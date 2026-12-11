@@ -25,3 +25,6 @@ data/cal2-*/
 
 # local stack
 compose.override.yaml
+
+# cf CLI local cache (account details)
+.cloudflare/

@@ -50,8 +50,9 @@ jobs:
           gcloud run deploy "$SERVICE" --image="$IMAGE" --region="$REGION" --project="$PROJECT" \
             --service-account="docparser-run@$PROJECT.iam.gserviceaccount.com" --allow-unauthenticated \
             --min-instances=0 --max-instances=1 --concurrency=4 --cpu=1 --memory=2Gi --timeout=300 \
-            --set-env-vars="DOCPARSER_INLINE_JOBS=on,DOCPARSER_STORES=postgres,DOCPARSER_PUBLIC=on,DOCPARSER_PAID_AI=on,DOCPARSER_SERVICE_CEILING_USD=0.50,DOCPARSER_CORS_ORIGINS=https://docparser.vectorlab.me,DOCPARSER_DOCUMENTS_BUCKET=$PROJECT-documents" \
-            --set-secrets="DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,DOCPARSER_IP_SALT=ip-salt:latest" \
+            --labels=app=doc-parser \
+            --set-env-vars="DOCPARSER_INLINE_JOBS=on,DOCPARSER_STORES=postgres,DOCPARSER_PUBLIC=on,DOCPARSER_PAID_AI=on,DOCPARSER_SERVICE_CEILING_USD=0.50,DOCPARSER_CORS_ORIGINS=https://docparser.vectorlab.me,DOCPARSER_DOCUMENTS_BUCKET=$PROJECT-docparser-documents" \
+            --set-secrets="DATABASE_URL=docparser-database-url:latest,OPENAI_API_KEY=docparser-openai-api-key:latest,DOCPARSER_IP_SALT=docparser-ip-salt:latest" \
             --quiet
       - name: Check health
         run: |
