@@ -4,11 +4,12 @@ logged."""
 import asyncio
 import io
 import json
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
 import yaml
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
@@ -16,9 +17,47 @@ from pydantic import BaseModel
 from docparser.service import jobs
 from docparser.service.jobs import QuestionIn, RunOptions
 from docparser.service.limits import MAX_UPLOAD
+from docparser.service.logs import log
 from docparser.service.settings import ROOT, get_settings
 
 router = APIRouter(prefix="/api")
+
+MAX_NEW_QUESTIONS = 3  # public mode: per request
+MAX_RUN_QUESTIONS = 10  # public mode: per run, earlier ones included
+
+
+def _not_public() -> None:
+    if get_settings().public:
+        raise HTTPException(403, "not available on the public demo")
+
+
+@contextmanager
+def _ai_slot(request: Request):
+    """Public mode: take a slot before starting a run, and give it back unless the body sets made[0] (a run was
+    created). Outside public mode, nothing is counted."""
+    from docparser.service import ratelimit
+
+    s = get_settings()
+    made = [False]
+    if not s.public:
+        yield made
+        return
+    try:
+        slot = ratelimit.take(ratelimit.client_key(request, s.ip_salt))
+    except ratelimit.Limited as limited:
+        log.info("ai run refused", extra={"code": f"limit:{limited.reason}"})
+        detail = (
+            f"{s.ai_per_ip} AI runs per {s.ai_window_seconds // 60} minutes from one address; "
+            f"try again in {limited.retry_after} s"
+            if limited.reason == "ip"
+            else f"the demo's {s.ai_per_day} AI runs for today are used up; they reset at midnight UTC"
+        )
+        raise HTTPException(429, detail, headers={"Retry-After": str(limited.retry_after)}) from None
+    try:
+        yield made
+    finally:
+        if not made[0]:
+            ratelimit.give_back(slot)
 
 
 def _run_view(run: dict) -> dict:
@@ -46,6 +85,7 @@ async def _started(run: dict) -> dict:
 
 @router.post("/files")
 async def upload(file: UploadFile) -> dict:
+    _not_public()
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "a file is at most 25 MB")
@@ -88,14 +128,15 @@ class StartRun(RunOptions):
 
 @router.post("/runs")
 async def start_run(body: StartRun) -> dict:
+    _not_public()
     _check_type(body.type)
-    run = jobs.enqueue(body.file_id, RunOptions(**body.model_dump(by_alias=True, exclude={"file_id"})))
+    run, _ = jobs.enqueue(body.file_id, RunOptions(**body.model_dump(by_alias=True, exclude={"file_id"})))
     return await _started(run)
 
 
 @router.get("/runs")
 def runs() -> list[dict]:
-    return jobs.list_runs()
+    return jobs.list_runs(public=get_settings().public)
 
 
 @router.get("/runs/{run_id}")
@@ -103,6 +144,10 @@ def run(run_id: str) -> dict:
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
+    if get_settings().inline_jobs and found["state"] in ("queued", "running"):
+        # no worker: a run whose request died with its instance (out of memory, a deploy, the timeout) would show as
+        # running forever; once its lease is over it fails, and the page offers Retry
+        found = jobs.give_up_stale(run_id) or found
     return _run_view(found)
 
 
@@ -131,16 +176,24 @@ async def events(run_id: str, stream: bool = False, after: int = 0):
 @router.get("/runs/{run_id}/document")
 def document(run_id: str) -> dict:
     """The saved document's pages and blocks, for the evidence view."""
-    from docparser.service.steps import saved_document
+    from docparser.service.steps import read_and_save, saved_document
 
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
     file = jobs.get_file(found["file_id"])
-    path = saved_document(file["sha256"], found["options"].get("ocr", True))
-    if path is None:
-        raise HTTPException(404, "not read yet")
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    ocr = found["options"].get("ocr", True)
+    text = saved_document(file["sha256"], ocr)
+    if (
+        text is None
+    ):  # none saved (a fresh cloud instance, a cleared bucket): read the file again if it is here
+        if not Path(file["stored_path"]).exists():
+            raise HTTPException(404, "not read yet")
+        try:
+            text = read_and_save(file, ocr).model_dump_json()
+        except Exception:
+            raise HTTPException(404, "not read yet") from None
+    saved = json.loads(text)
     return {
         "pages": saved["pages"],
         "media_type": saved["media_type"],
@@ -156,7 +209,7 @@ class Questions(BaseModel):
 
 
 @router.post("/runs/{run_id}/questions")
-async def add_questions(run_id: str, body: Questions) -> dict:
+async def add_questions(run_id: str, body: Questions, request: Request) -> dict:
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
@@ -174,17 +227,27 @@ async def add_questions(run_id: str, body: Questions) -> dict:
         if q.text.strip().lower() not in seen:
             seen.add(q.text.strip().lower())
             added.append(q)
+    if get_settings().public:
+        if len(body.questions) > MAX_NEW_QUESTIONS:
+            raise HTTPException(422, f"at most {MAX_NEW_QUESTIONS} questions at a time")
+        if len(earlier) + len(added) > MAX_RUN_QUESTIONS:
+            raise HTTPException(422, f"at most {MAX_RUN_QUESTIONS} questions on one run")
     options.questions = earlier + added  # the new run answers the earlier questions too
     options.fresh = False
-    run = jobs.enqueue(found["file_id"], options, reuse_document_of=run_id)
+    run = jobs.existing_run(found["file_id"], options)  # an existing run is served without counting
+    if run is None:
+        with _ai_slot(request) as made:
+            run, made[0] = jobs.enqueue(found["file_id"], options, reuse_document_of=run_id)
     return await _started(run)
 
 
 @router.post("/runs/{run_id}/retry")
-async def retry(run_id: str) -> dict:
-    found = jobs.retry(run_id)
-    if found is None:
-        raise HTTPException(409, "only a failed run can be retried")
+async def retry(run_id: str, request: Request) -> dict:
+    with _ai_slot(request) as made:
+        found = jobs.retry(run_id)
+        if found is None:
+            raise HTTPException(409, "only a failed run can be retried")
+        made[0] = True
     return await _started(found)
 
 
@@ -204,7 +267,7 @@ def samples() -> list[dict]:
 
 
 @router.post("/samples/{name}/run")
-async def run_sample(name: str) -> dict:
+async def run_sample(name: str, request: Request) -> dict:
     sample = next((s for s in _samples() if s["name"] == name), None)
     if sample is None:
         raise HTTPException(404)
@@ -216,7 +279,11 @@ async def run_sample(name: str) -> dict:
         ocr=sample.get("ocr", True),
         questions=[QuestionIn(**q) for q in sample.get("questions", [])],
     )
-    return await _started(jobs.enqueue(file["id"], options))
+    run = jobs.existing_run(file["id"], options)  # an existing run is served without counting
+    if run is None:
+        with _ai_slot(request) as made:
+            run, made[0] = jobs.enqueue(file["id"], options)
+    return await _started(run)
 
 
 # schemas
@@ -272,6 +339,7 @@ def approve_draft(name: str, body: Approve) -> dict:
     from docparser.registry.draft import approve
     from docparser.registry.loader import SchemaError
 
+    _not_public()
     s = get_settings()
     path = s.home / "drafts" / Path(name).name
     if not path.exists():
@@ -349,4 +417,15 @@ def health() -> dict:
         "ledger_usd": spent,
         "ceiling_usd": str(min(Decimal("4.50"), s.ceiling_usd)),
         "model": s.model,
+        "public": s.public,
+        "ai_runs_left_today": _left_today() if s.public else None,
     }
+
+
+def _left_today() -> int | None:
+    from docparser.service.ratelimit import left_today
+
+    try:
+        return left_today()
+    except Exception:
+        return None

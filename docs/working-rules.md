@@ -70,12 +70,24 @@ changes them. Where a rule came from a phase, the phase is named; the design is
   the built app goes to Cloudflare Pages.
 - `docker compose up` is the one command. The repo's samples replay at $0 with no key.
 
+## Live server decisions (phase 7)
+
+- **Where:** the app at https://docparser.vectorlab.me (Cloudflare Pages project `doc-parser`); the API on Cloud Run
+  `docparser-api` (us-east1, max 1 instance, 2 GiB) in the owner's existing project `gcp-share-507118`, because the
+  billing account is at its 5-project limit. Every Google resource there is named `docparser-*` and labelled
+  `app=doc-parser`; the $1 monthly budget alert counts that label. Neon project `doc-parser` (AWS us-east-1, free).
+- **Public mode** (`DOCPARSER_PUBLIC=on`, cloud only): no uploads, own-file runs or approvals; 3 questions per request
+  and 10 per run; 3 new AI runs per address per 5 minutes and 200 a day; addresses stored only as a salted HMAC.
+- **Cloud OpenAI ledger:** in Neon, ceiling **$0.50** (owner, 2026-12-10). It does not see the local ledger, so local
+  plus cloud must stay under $4.50; record the cloud figure in each phase's results.
+- **Secrets** live in Secret Manager (`docparser-database-url`, `docparser-openai-api-key`, `docparser-ip-salt`) and
+  are added through a pipe, never printed (`.superpowers/p7_put_secret.py`). No Google key exists: deploys use
+  Workload Identity Federation, accepted only for this repository's `main`.
+- **Deploys** run from `main` only: `deploy-api.yml` (backend paths) and `deploy-app.yml` (`web/`). Cloudflare work
+  uses the `cf` CLI except the Pages upload, which needs `wrangler pages deploy`.
+
 ## Next phases
 
-- **Phase 7, live server**: Cloud Run (the phase 6 image, inline jobs, a max-instance cap), Neon free, Cloudflare
-  Pages under a subdomain of the owner's domain, two GitHub Actions workflows (backend image to Cloud Run, app to
-  Pages), and a per-IP limit of 3 AI runs per 5 minutes. Visitors use the bundled samples and ask their own
-  questions; they cannot upload.
 - **Phase 8, demo page**: what it does, how it is built, the evidence view, how accurate it is. Ideas the owner liked
   (not decided): click a field to see its evidence, a "try to break it" gallery of planted problems, an honesty
   scoreboard, a cost-versus-accuracy ladder, an animated architecture diagram, a replay-at-$0 terminal clip, a

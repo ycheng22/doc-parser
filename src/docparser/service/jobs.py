@@ -90,8 +90,46 @@ def idempotency_key(sha: str, options: RunOptions) -> str:
     return f"{key}-{uuid.uuid4().hex[:8]}" if options.fresh else key
 
 
-def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = None) -> dict:
-    """One run per file, options, engine code and rates: the same request returns the existing run."""
+# the AI runtime's notes (ai/runtime.py) as they reach a field's failed ai_* step: the call never gave an answer
+_AI_DOWN = ("AI call failed (", "project spending cap reached", "not recorded")
+
+
+def ai_failed(run: dict) -> bool:
+    """With paid AI on, a finished run where an AI call itself failed (a timeout, an outage, the spending ceiling) on
+    any field, the user's questions included: not worth serving again, since a new run may now succeed. A field the
+    AI answered 'no value found', or whose answer was rejected, is not this."""
+    if not get_settings().paid_ai:
+        return False
+    fields = ((run.get("result") or {}).get("fields")) or {}
+    return any(
+        step.get("status") == "failed"
+        and str(step.get("step", "")).startswith("ai_")
+        and str(step.get("detail") or "").startswith(_AI_DOWN)
+        for field in fields.values()
+        if isinstance(field, dict)
+        for step in field.get("path") or []
+    )
+
+
+def existing_run(file_id: str, options: RunOptions) -> dict | None:
+    """The run enqueue would return for these options, if there is one; public mode serves it without counting. A
+    finished run whose AI failed is not returned, and options.fresh is set so the next enqueue makes a new run."""
+    file = get_file(file_id)
+    if file is None or options.fresh:
+        return None
+    with pool().connection() as conn:
+        run = conn.execute(
+            "select * from runs where idempotency_key = %s", (idempotency_key(file["sha256"], options),)
+        ).fetchone()
+    if run is not None and run["state"] == "done" and ai_failed(run):
+        options.fresh = True
+        return None
+    return run
+
+
+def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = None) -> tuple[dict, bool]:
+    """One run per file, options, engine code and rates: the same request returns the existing run. Also says
+    whether this call created the run (public mode counts only those)."""
     file = get_file(file_id)
     if file is None:
         raise KeyError(file_id)
@@ -103,14 +141,14 @@ def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = N
             (new_id(), file_id, Jsonb(options.model_dump(by_alias=True)), key, reuse_document_of),
         ).fetchone()
         if row is None:
-            return conn.execute("select * from runs where idempotency_key = %s", (key,)).fetchone()
+            return conn.execute("select * from runs where idempotency_key = %s", (key,)).fetchone(), False
         for position, q in enumerate(options.questions, 1):
             conn.execute(
                 "insert into questions (run_id, position, text, answer_type) values (%s, %s, %s, %s)",
                 (row["id"], position, q.text, q.as_),
             )
         conn.execute("notify runs")
-        return row
+        return row, True
 
 
 def _expire_dead(conn) -> None:
@@ -209,6 +247,25 @@ def fail(run: dict, code: str) -> str:
         return "queued" if held else "lost"
 
 
+def give_up_stale(run_id: str) -> dict | None:
+    """Inline jobs only: a run still running after its lease, or still queued a lease after it was due, lost its
+    request; it fails (lease_expired) so it can be retried. None when the run is not stale."""
+    lease = get_settings().lease_seconds
+    with pool().connection() as conn, conn.transaction():
+        row = conn.execute(
+            "update runs set state = 'failed', error_code = 'lease_expired', finished_at = now(), lease_until = null "
+            "where id = %s and ((state = 'running' and lease_until < now()) or "
+            "(state = 'queued' and next_attempt_at < now() - make_interval(secs => %s))) returning *",
+            (run_id, lease),
+        ).fetchone()
+        if row is not None:
+            conn.execute(
+                "insert into events (run_id, step, kind, code) values (%s, 'run', 'failed', 'lease_expired')",
+                (run_id,),
+            )
+        return row
+
+
 def retry(run_id: str) -> dict | None:
     """A failed run goes back to the queue with fresh attempts."""
     with pool().connection() as conn:
@@ -237,13 +294,15 @@ def get_run(run_id: str) -> dict | None:
         return conn.execute("select * from runs where id = %s", (run_id,)).fetchone()
 
 
-def list_runs(limit: int = 100) -> list[dict]:
+def list_runs(limit: int = 100, public: bool = False) -> list[dict]:
+    """In public mode, runs made by adding questions are left out: a visitor's questions are seen only by its id."""
+    only = "where r.reuse_document_of is null " if public else ""
     with pool().connection() as conn:
         return conn.execute(
             "select r.id, r.file_id, f.name, r.options, r.state, r.attempts, r.created_at, r.finished_at, "
             "r.error_code, r.result->>'cost_usd' as cost_usd, r.result->>'ms' as ms, "
             "r.result->>'document_type' as document_type from runs r join files f on f.id = r.file_id "
-            "order by r.created_at desc limit %s",
+            f"{only}order by r.created_at desc limit %s",
             (limit,),
         ).fetchall()
 

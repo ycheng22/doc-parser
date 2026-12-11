@@ -6,6 +6,11 @@ import { Api, Health } from './api.service';
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
+    @if (waking()) {
+      <div class="bg-sheet border-b border-rule text-sm px-6 py-2" role="status">
+        Waking the server. It sleeps when nobody is using it, so the first request can take up to 30 seconds.
+      </div>
+    }
     @if (health()?.paid_ai) {
       <div class="bg-doubt text-white text-sm px-6 py-2" role="status">
         Paid AI is on ({{ health()!.model }}). Questions the recordings can't answer are sent to OpenAI. Spent so far
@@ -54,15 +59,28 @@ export class App implements OnDestroy {
     { path: '/schemas', label: 'Document types' },
     { path: '/report', label: 'Accuracy' },
   ];
-  private timer = setInterval(() => this.load(), 10000);
+  /** Shown while the first health check has not answered after 3 s (a cold start on the live server). */
+  readonly waking = signal(false);
+  private answered = false;
+  /** Once a minute, and not while the tab is hidden: each check wakes the database, which then cannot sleep. */
+  private timer = setInterval(() => document.hidden || this.load(), 60000);
+  private wakeTimer = setTimeout(() => this.waking.set(!this.answered), 3000);
 
   constructor() {
     this.load();
   }
   private load(): void {
-    this.api.health().subscribe({ next: (h) => this.health.set(h), error: () => this.health.set(null) });
+    this.api.health().subscribe({
+      next: (h) => {
+        this.answered = true;
+        this.waking.set(false);
+        this.health.set(h);
+      },
+      error: () => this.health.set(null),
+    });
   }
   ngOnDestroy(): void {
     clearInterval(this.timer);
+    clearTimeout(this.wakeTimer);
   }
 }

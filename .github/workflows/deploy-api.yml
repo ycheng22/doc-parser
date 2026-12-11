@@ -1,0 +1,64 @@
+# Builds the backend image and deploys it to Cloud Run (docs/superpowers/specs/2026-12-10-phase-7-live-server-design.md).
+# Signs in to Google by Workload Identity Federation: no Google key exists anywhere. The provider accepts only this
+# repository's main branch, and nothing here runs on pull requests.
+name: deploy-api
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "prompts/**"
+      - "config/**"
+      - "schemas/**"
+      - "samples/**"
+      - "docs/results/**"
+      - "Dockerfile"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/deploy-api.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+env:
+  REGION: us-east1
+  SERVICE: docparser-api
+  PROJECT: ${{ vars.GCP_PROJECT_ID }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and push the image
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT/docparser/api:${GITHUB_SHA}"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --image="$IMAGE" --region="$REGION" --project="$PROJECT" \
+            --service-account="docparser-run@$PROJECT.iam.gserviceaccount.com" --allow-unauthenticated \
+            --min-instances=0 --max-instances=1 --concurrency=4 --cpu=1 --memory=2Gi --timeout=300 \
+            --labels=app=doc-parser \
+            --set-env-vars="DOCPARSER_INLINE_JOBS=on,DOCPARSER_STORES=postgres,DOCPARSER_PUBLIC=on,DOCPARSER_PAID_AI=on,DOCPARSER_SERVICE_CEILING_USD=0.50,DOCPARSER_CORS_ORIGINS=https://docparser.vectorlab.me,DOCPARSER_DOCUMENTS_BUCKET=$PROJECT-docparser-documents" \
+            --set-secrets="DATABASE_URL=docparser-database-url:latest,OPENAI_API_KEY=docparser-openai-api-key:latest,DOCPARSER_IP_SALT=docparser-ip-salt:latest" \
+            --quiet
+      - name: Check health
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT" --format='value(status.url)')
+          for _ in $(seq 1 10); do
+            if curl -fsS "$URL/api/health" | grep -q '"db":true'; then echo healthy; exit 0; fi
+            sleep 10
+          done
+          echo "health check failed"; exit 1

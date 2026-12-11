@@ -16,6 +16,14 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
           of the time. Everything else says why it needs a look.
         </p>
 
+        @if (api.publicMode()) {
+          <p class="mt-4 rounded-md border border-rule bg-sheet px-4 py-3 text-sm max-w-prose" role="note">
+            This is the public demo: run a sample, then ask your own questions about it. Uploads are off.
+            @if (api.aiRunsLeftToday() !== null) {
+              {{ api.aiRunsLeftToday() }} AI runs left today for everyone.
+            }
+          </p>
+        } @else {
         <label
           class="mt-6 flex flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-6 py-10 text-center cursor-pointer"
           [class.border-action]="dragging()"
@@ -49,11 +57,12 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
             </select>
           </label>
         </div>
+        }
         @if (message()) {
           <p class="mt-3 text-sm text-bad" role="alert">{{ message() }}</p>
         }
 
-        <h2 class="mt-10 text-lg font-semibold">Or try a sample</h2>
+        <h2 class="mt-10 text-lg font-semibold">{{ api.publicMode() ? 'Samples' : 'Or try a sample' }}</h2>
         <p class="text-sm text-muted">Made-up documents. Their AI answers are recorded, so they run at no cost.</p>
         <ul class="mt-3 divide-y divide-rule border-y border-rule">
           @for (s of samples(); track s.name) {
@@ -114,7 +123,7 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
   `,
 })
 export class RunsPage implements OnDestroy {
-  private api = inject(Api);
+  readonly api = inject(Api);
   private router = inject(Router);
   readonly samples = signal<Sample[]>([]);
   readonly runs = signal<RunRow[]>([]);
@@ -124,7 +133,10 @@ export class RunsPage implements OnDestroy {
   readonly message = signal('');
   type: string | null = null;
   engines = 'vision';
-  private timer = setInterval(() => this.loadRuns(), 4000);
+  /** The list is checked again only while a run on it is still going, and not while the tab is hidden. */
+  private timer = setInterval(() => {
+    if (!document.hidden && this.runs().some((r) => r.state === 'queued' || r.state === 'running')) this.loadRuns();
+  }, 4000);
 
   constructor() {
     this.api.samples().subscribe((s) => this.samples.set(s));

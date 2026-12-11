@@ -348,10 +348,11 @@ export class RunPage implements OnDestroy {
       this.poll(id);
     };
   }
-  /** The live connection dropped: check the run every 2 s until it ends. */
+  /** The live connection dropped: check the run every 2 s until it ends (not while the tab is hidden). */
   private poll(id: string): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
+      if (document.hidden) return this.poll(id);
       this.api.run(id).subscribe({
         next: (r) => {
           if (id !== this.id()) return;
