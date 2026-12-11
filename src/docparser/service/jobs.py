@@ -90,8 +90,20 @@ def idempotency_key(sha: str, options: RunOptions) -> str:
     return f"{key}-{uuid.uuid4().hex[:8]}" if options.fresh else key
 
 
-def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = None) -> dict:
-    """One run per file, options, engine code and rates: the same request returns the existing run."""
+def existing_run(file_id: str, options: RunOptions) -> dict | None:
+    """The run enqueue would return for these options, if there is one; public mode serves it without counting."""
+    file = get_file(file_id)
+    if file is None or options.fresh:
+        return None
+    with pool().connection() as conn:
+        return conn.execute(
+            "select * from runs where idempotency_key = %s", (idempotency_key(file["sha256"], options),)
+        ).fetchone()
+
+
+def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = None) -> tuple[dict, bool]:
+    """One run per file, options, engine code and rates: the same request returns the existing run. Also says
+    whether this call created the run (public mode counts only those)."""
     file = get_file(file_id)
     if file is None:
         raise KeyError(file_id)
@@ -103,14 +115,14 @@ def enqueue(file_id: str, options: RunOptions, reuse_document_of: str | None = N
             (new_id(), file_id, Jsonb(options.model_dump(by_alias=True)), key, reuse_document_of),
         ).fetchone()
         if row is None:
-            return conn.execute("select * from runs where idempotency_key = %s", (key,)).fetchone()
+            return conn.execute("select * from runs where idempotency_key = %s", (key,)).fetchone(), False
         for position, q in enumerate(options.questions, 1):
             conn.execute(
                 "insert into questions (run_id, position, text, answer_type) values (%s, %s, %s, %s)",
                 (row["id"], position, q.text, q.as_),
             )
         conn.execute("notify runs")
-        return row
+        return row, True
 
 
 def _expire_dead(conn) -> None:
