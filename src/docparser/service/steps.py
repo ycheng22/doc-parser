@@ -15,6 +15,7 @@ from docparser.pipeline import _rejected, extract, read_document, system_name
 from docparser.registry.loader import load_registry
 from docparser.registry.model import DocSchema
 from docparser.service import jobs
+from docparser.service.documents import document_name, make_documents
 from docparser.service.settings import get_settings
 
 
@@ -38,22 +39,17 @@ def schema_for(type_id: str | None, schemas: dict[str, DocSchema]) -> DocSchema 
     return chosen
 
 
-def document_path(sha: str, ocr: bool) -> Path:
-    """Keyed by the engine code too, so a parser or OCR fix reads the file again rather than reusing the old parse."""
-    from docparser.confidence.rates import code_hash
-
-    return get_settings().home / "documents" / f"{sha}.{code_hash()}.{'ocr' if ocr else 'no-ocr'}.json"
-
-
-def saved_document(sha: str, ocr: bool) -> Path | None:
+def saved_document(sha: str, ocr: bool) -> str | None:
     """For the document view: this code's copy, else the newest older one (a run made before a code change)."""
-    current = document_path(sha, ocr)
-    if current.exists():
-        return current
-    older = sorted(
-        current.parent.glob(f"{sha}.*.{'ocr' if ocr else 'no-ocr'}.json"), key=lambda p: p.stat().st_mtime
-    )
-    return older[-1] if older else None
+    store = make_documents(get_settings())
+    return store.read(document_name(sha, ocr)) or store.newest(sha, ocr)
+
+
+def read_and_save(file: dict, ocr: bool) -> CanonicalDocument:
+    """Read the stored file and save the canonical document; raises Rejected for a file intake refuses."""
+    document = read_document(Path(file["stored_path"]), ocr=ocr)
+    make_documents(get_settings()).write(document_name(file["sha256"], ocr), document.model_dump_json())
+    return document
 
 
 def _questions(run_id: str) -> list:
@@ -73,14 +69,14 @@ def execute(run: dict) -> RunResult:
     schema = schema_for(options.type, schemas)
     started = time.perf_counter()
 
-    saved = document_path(file["sha256"], options.ocr)
-    if saved.exists():
-        document = CanonicalDocument.model_validate_json(saved.read_text(encoding="utf-8"))
+    saved = make_documents(s).read(document_name(file["sha256"], options.ocr))
+    if saved is not None:
+        document = CanonicalDocument.model_validate_json(saved)
         jobs.event(run["id"], "read", "skipped", code="saved_document")
     else:
         jobs.event(run["id"], "read", "started")
         try:
-            document = read_document(path, ocr=options.ocr)
+            document = read_and_save(file, options.ocr)
         except Rejected as error:
             if isinstance(error.__context__, MemoryError):  # not a damaged file: let the run be retried
                 raise MemoryError from None
@@ -88,10 +84,6 @@ def execute(run: dict) -> RunResult:
             return _rejected(
                 schema, system_name(options.engines, options.ocr), f"{error.reason}: {error.message}"
             )
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        partial = saved.with_suffix(f".{run['id']}.partial")
-        partial.write_text(document.model_dump_json(), encoding="utf-8")
-        partial.replace(saved)
         jobs.event(run["id"], "read", "finished", ms=_ms(started), code=f"pages:{document.pages}")
 
     step_started = time.perf_counter()

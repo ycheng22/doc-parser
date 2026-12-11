@@ -172,16 +172,24 @@ async def events(run_id: str, stream: bool = False, after: int = 0):
 @router.get("/runs/{run_id}/document")
 def document(run_id: str) -> dict:
     """The saved document's pages and blocks, for the evidence view."""
-    from docparser.service.steps import saved_document
+    from docparser.service.steps import read_and_save, saved_document
 
     found = jobs.get_run(run_id)
     if found is None:
         raise HTTPException(404)
     file = jobs.get_file(found["file_id"])
-    path = saved_document(file["sha256"], found["options"].get("ocr", True))
-    if path is None:
-        raise HTTPException(404, "not read yet")
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    ocr = found["options"].get("ocr", True)
+    text = saved_document(file["sha256"], ocr)
+    if (
+        text is None
+    ):  # none saved (a fresh cloud instance, a cleared bucket): read the file again if it is here
+        if not Path(file["stored_path"]).exists():
+            raise HTTPException(404, "not read yet")
+        try:
+            text = read_and_save(file, ocr).model_dump_json()
+        except Exception:
+            raise HTTPException(404, "not read yet") from None
+    saved = json.loads(text)
     return {
         "pages": saved["pages"],
         "media_type": saved["media_type"],
