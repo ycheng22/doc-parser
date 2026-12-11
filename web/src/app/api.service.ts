@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, tap } from 'rxjs';
 import { environment } from '../environments/environment';
 
 export type Colour = 'green' | 'yellow' | 'red' | 'grey';
@@ -135,6 +135,8 @@ export interface Health {
   ledger_usd: string | null;
   ceiling_usd: string;
   model: string;
+  public: boolean;
+  ai_runs_left_today: number | null;
 }
 export interface SchemaInfo {
   id: string;
@@ -162,9 +164,17 @@ export interface Report {
 export class Api {
   private http = inject(HttpClient);
   readonly base = environment.apiBase;
+  /** The live demo: no uploads or approvals, a few AI runs per visitor. Set from each health answer. */
+  readonly publicMode = signal(false);
+  readonly aiRunsLeftToday = signal<number | null>(null);
 
   health(): Observable<Health> {
-    return this.http.get<Health>(`${this.base}/health`);
+    return this.http.get<Health>(`${this.base}/health`).pipe(
+      tap((h) => {
+        this.publicMode.set(!!h.public);
+        this.aiRunsLeftToday.set(h.ai_runs_left_today ?? null);
+      }),
+    );
   }
   samples(): Observable<Sample[]> {
     return this.http.get<Sample[]>(`${this.base}/samples`);

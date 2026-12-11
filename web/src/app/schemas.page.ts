@@ -30,6 +30,7 @@ import { Api, Draft, SchemaInfo } from './api.service';
         </ul>
       </section>
 
+      @if (!api.publicMode()) {
       <section aria-labelledby="drafts">
         <h2 id="drafts" class="text-lg font-semibold">Drafts waiting for approval</h2>
         <ul class="mt-3 divide-y divide-rule border-y border-rule">
@@ -61,11 +62,12 @@ import { Api, Draft, SchemaInfo } from './api.service';
           }
         </ul>
       </section>
+      }
     </div>
   `,
 })
 export class SchemasPage {
-  private api = inject(Api);
+  readonly api = inject(Api);
   readonly schemas = signal<SchemaInfo[]>([]);
   readonly drafts = signal<Draft[]>([]);
   readonly notes = signal<Record<string, { text: string; bad: boolean }>>({});
