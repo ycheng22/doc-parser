@@ -237,13 +237,15 @@ def get_run(run_id: str) -> dict | None:
         return conn.execute("select * from runs where id = %s", (run_id,)).fetchone()
 
 
-def list_runs(limit: int = 100) -> list[dict]:
+def list_runs(limit: int = 100, public: bool = False) -> list[dict]:
+    """In public mode, runs made by adding questions are left out: a visitor's questions are seen only by its id."""
+    only = "where r.reuse_document_of is null " if public else ""
     with pool().connection() as conn:
         return conn.execute(
             "select r.id, r.file_id, f.name, r.options, r.state, r.attempts, r.created_at, r.finished_at, "
             "r.error_code, r.result->>'cost_usd' as cost_usd, r.result->>'ms' as ms, "
             "r.result->>'document_type' as document_type from runs r join files f on f.id = r.file_id "
-            "order by r.created_at desc limit %s",
+            f"{only}order by r.created_at desc limit %s",
             (limit,),
         ).fetchall()
 

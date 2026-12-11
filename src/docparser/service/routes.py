@@ -20,6 +20,14 @@ from docparser.service.settings import ROOT, get_settings
 
 router = APIRouter(prefix="/api")
 
+MAX_NEW_QUESTIONS = 3  # public mode: per request
+MAX_RUN_QUESTIONS = 10  # public mode: per run, earlier ones included
+
+
+def _not_public() -> None:
+    if get_settings().public:
+        raise HTTPException(403, "not available on the public demo")
+
 
 def _run_view(run: dict) -> dict:
     file = jobs.get_file(run["file_id"]) or {}
@@ -46,6 +54,7 @@ async def _started(run: dict) -> dict:
 
 @router.post("/files")
 async def upload(file: UploadFile) -> dict:
+    _not_public()
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "a file is at most 25 MB")
@@ -88,6 +97,7 @@ class StartRun(RunOptions):
 
 @router.post("/runs")
 async def start_run(body: StartRun) -> dict:
+    _not_public()
     _check_type(body.type)
     run = jobs.enqueue(body.file_id, RunOptions(**body.model_dump(by_alias=True, exclude={"file_id"})))
     return await _started(run)
@@ -95,7 +105,7 @@ async def start_run(body: StartRun) -> dict:
 
 @router.get("/runs")
 def runs() -> list[dict]:
-    return jobs.list_runs()
+    return jobs.list_runs(public=get_settings().public)
 
 
 @router.get("/runs/{run_id}")
@@ -174,6 +184,11 @@ async def add_questions(run_id: str, body: Questions) -> dict:
         if q.text.strip().lower() not in seen:
             seen.add(q.text.strip().lower())
             added.append(q)
+    if get_settings().public:
+        if len(body.questions) > MAX_NEW_QUESTIONS:
+            raise HTTPException(422, f"at most {MAX_NEW_QUESTIONS} questions at a time")
+        if len(earlier) + len(added) > MAX_RUN_QUESTIONS:
+            raise HTTPException(422, f"at most {MAX_RUN_QUESTIONS} questions on one run")
     options.questions = earlier + added  # the new run answers the earlier questions too
     options.fresh = False
     run = jobs.enqueue(found["file_id"], options, reuse_document_of=run_id)
@@ -272,6 +287,7 @@ def approve_draft(name: str, body: Approve) -> dict:
     from docparser.registry.draft import approve
     from docparser.registry.loader import SchemaError
 
+    _not_public()
     s = get_settings()
     path = s.home / "drafts" / Path(name).name
     if not path.exists():
@@ -349,4 +365,6 @@ def health() -> dict:
         "ledger_usd": spent,
         "ceiling_usd": str(min(Decimal("4.50"), s.ceiling_usd)),
         "model": s.model,
+        "public": s.public,
+        "ai_runs_left_today": None,
     }
