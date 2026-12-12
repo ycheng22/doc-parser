@@ -54,7 +54,12 @@ def kind_of(block: Block) -> str:
         return "date"
     if normalize(FieldType.money, block.text) is not None:
         return "number"
+    if _AMOUNT_SHAPED.fullmatch(block.text.strip()):
+        return "number"  # an amount OCR garbled ("$229,85"): unreadable, but still an amount column's cell
     return "text"
+
+
+_AMOUNT_SHAPED = re.compile(r"[($-]?\$?\d[\d.,]*[.,]\d{2}\)?-?")
 
 
 def _label_like(block: Block) -> bool:

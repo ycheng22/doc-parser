@@ -20,6 +20,7 @@ REQUIRED: dict[str, dict[str, str]] = {
     "sum_equals": {"parts": "numbers", "total": "number"},
     "difference_equals": {"from": "number", "subtract": "number", "result": "number"},
     "balance_equals": {"opening": "number", "changes": "numeric", "closing": "number"},
+    "totals_balance": {"opening": "number", "in": "number", "out": "number", "closing": "number"},
     "date_order": {"dates": "dates"},
     "amortization": {"principal": "number", "rate": "number", "months": "number", "payment": "number"},
     "rate_of": {"base": "number", "part": "number"},
@@ -34,7 +35,15 @@ OPTIONAL_CONSTANTS: dict[str, set[str]] = {"rate_of": {"skip_above"}}  # warns, 
 # a failing warn-only check keeps its fields at most yellow and never makes them red; it never confirms or chooses
 WARN_ONLY = {"no_duplicates"}
 # checks that tie a value to others; only these confirm one (an order check such as date_order cannot)
-EQUALITIES = {"sum_equals", "difference_equals", "balance_equals", "amortization", "rate_of", "date_offset"}
+EQUALITIES = {
+    "sum_equals",
+    "difference_equals",
+    "balance_equals",
+    "totals_balance",
+    "amortization",
+    "rate_of",
+    "date_offset",
+}
 LISTS = {"numbers", "dates", "parts"}
 SHOWN = {
     "number": "numeric field",

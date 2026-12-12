@@ -21,6 +21,7 @@ from docparser.engines.custom import NOT_MEASURED as CUSTOM_NOT_MEASURED
 from docparser.engines.custom import answer_questions
 from docparser.engines.native import run_native
 from docparser.engines.rules import run_rules
+from docparser.engines.table_ai import add_table_answers
 from docparser.engines.text_ai import run_text_ai
 from docparser.engines.vision_ai import run_vision
 from docparser.intake.inspect import Reason, Rejected, inspect
@@ -109,6 +110,7 @@ def _with_ai(
     fields = resolve(document, schema, runs)
     asked = escalate(document, schema, fields)
     runs.append(_explained(run_text_ai(document, schema, asked.text, ai), asked, asked.vision, asked.text))
+    add_table_answers(runs[-1], document, schema, fields, ai)  # tables code and the column map left unread
     fields = resolve(document, schema, runs)
     if vision and schema.origin != "registry":
         runs.append(not_asked(Engine.vision_ai, schema, NO_VISION))

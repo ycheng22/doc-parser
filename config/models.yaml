@@ -12,3 +12,11 @@ gpt-5.6-luna:
   output: "1.20"
   image_tokens_estimate: 4500
   reasoning_effort: none
+# https://ai.google.dev/gemini-api/docs/pricing on 2026-12-11 (global rate). cached_input: implicit caching only, a
+# discount not confirmed in Google's docs, so priced at 10% of input (high side). reasoning_effort is the thinking level.
+gemini-4-hydrogen:
+  input: "1.50"
+  cached_input: "0.15"
+  output: "7.50"
+  image_tokens_estimate: 4500
+  reasoning_effort: medium

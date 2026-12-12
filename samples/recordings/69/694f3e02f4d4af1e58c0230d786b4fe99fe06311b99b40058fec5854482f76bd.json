@@ -1,0 +1,21 @@
+{
+ "key": "694f3e02f4d4af1e58c0230d786b4fe99fe06311b99b40058fec5854482f76bd",
+ "model": "gpt-6-luna",
+ "prompt_version": "table_ai.v1",
+ "task": "table_ai",
+ "output": {
+  "rows": [
+   {
+    "label": "Regular",
+    "amount": "$3.170.24",
+    "lines": [
+     "L5"
+    ]
+   }
+  ]
+ },
+ "error": null,
+ "input_tokens": 387,
+ "cached_input_tokens": 0,
+ "output_tokens": 31
+}

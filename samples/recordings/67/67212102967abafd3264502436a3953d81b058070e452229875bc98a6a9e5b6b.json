@@ -1,0 +1,43 @@
+{
+ "key": "67212102967abafd3264502436a3953d81b058070e452229875bc98a6a9e5b6b",
+ "model": "gpt-6-luna",
+ "prompt_version": "vision.v1",
+ "task": "vision_ai",
+ "output": {
+  "rows": [
+   {
+    "label": "Rice 5lb",
+    "amount": "$3.62"
+   },
+   {
+    "label": "Eggs dozen",
+    "amount": "$9.00"
+   },
+   {
+    "label": "Bananas",
+    "amount": "$5.66"
+   },
+   {
+    "label": "Whole milk",
+    "amount": "$15.97"
+   },
+   {
+    "label": "Sourdough loaf",
+    "amount": "$2.82"
+   },
+   {
+    "label": "Paper towels",
+    "amount": "$5.16"
+   },
+   {
+    "label": "Olive oil",
+    "amount": "$13.03"
+   }
+  ],
+  "legible": true
+ },
+ "error": null,
+ "input_tokens": 505,
+ "cached_input_tokens": 0,
+ "output_tokens": 107
+}

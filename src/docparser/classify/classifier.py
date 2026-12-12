@@ -29,6 +29,7 @@ from docparser.contracts.result import PathStep, Step
 from docparser.contracts.values import FieldType, normalize
 from docparser.engines.base import column_role, words
 from docparser.engines.retrieval import lines_of
+from docparser.engines.tables import item_field, item_runs
 from docparser.registry.model import DocSchema
 
 MIN_SCORE = 4.0
@@ -180,8 +181,8 @@ IDENTIFIER = re.compile(r"^[#*]*[a-z]{0,4}[-#]?\d[\d-]{2,}[a-z]?$", re.IGNORECAS
 
 def _is_value(text: str) -> bool:
     text = text.strip().strip("*").strip()
-    if not text:
-        return False
+    if not text or re.fullmatch(r"\d{1,2}", text):
+        return False  # "REG 5": a count or a box number, never an amount (engines/rules.py BARE)
     found = normalize(FieldType.money, text) or normalize(FieldType.date, text)
     return bool(found or IDENTIFIER.match(text.split()[0]))
 
@@ -193,6 +194,12 @@ def unexplained(document: CanonicalDocument, schema: DocSchema) -> int:
     inside: set[str] = set()
     for table, _ in _row_tables(document, schema, every=False):
         inside |= _cells(table)
+    if (
+        item_field(schema) is not None
+    ):  # a list of items without a header ("Rice 5lb $3.62") is the type's own
+        scalar = [label for f in schema.fields if f.type is not FieldType.table for label in f.labels]
+        for run in item_runs(document, scalar):
+            inside |= {i for ids, _, _ in run for i in ids}
     known = [
         words(x)
         for f in schema.fields

@@ -4,12 +4,15 @@ Reads an ordinary person's financial documents (PDF, scan, photo, Excel, CSV, Wo
 dates and yes/no answers. Every answer shows how sure it is, where it came from, and which steps produced it.
 
 Code reads first. OCR and AI are used only where they are measured to help. A value is green only when values with
-the same evidence were measured right at least 99% of the time (lower bound); on the frozen test set, 0 of 514 green
-values were wrong.
+the same evidence were measured right at least 99% of the time (lower bound) and a check confirms it. On the test set,
+run a second time after the phase 8 fixes, 2 of 1,012 green values were wrong (both a bullet kept in a receipt item's
+label, every amount right); accuracy is 85–93% depending on the corpus.
 
-**Status: phase 7 (live server).** The engine runs as an API, a worker and a local app with one command, and live at
+**Status: phase 8 (engine gaps).** The engine runs as an API, a worker and a local app with one command, and live at
 https://docparser.vectorlab.me, where you can run the bundled samples and ask your own questions about them (no
-uploads; a few AI runs per visitor). Next: the public demo page (phase 8).
+uploads; a few AI runs per visitor). Phase 8 fixed what the live samples showed and added an AI fallback for tables
+code cannot read; the AI layer now has two providers (gpt-6-luna, and Gemini 4 Hydrogen for comparison). Next: the
+public demo page (phase 9).
 
 All documents here are made up. There is no real person's data in this repository.
 
@@ -50,10 +53,12 @@ same time against different ledgers.
 uv sync
 uv run docparser run path/to/file.pdf          # parse one file with code and OCR only
 uv run docparser run file.pdf --ai vision      # add the AI engines, replayed from recordings
-                                               # (--provider openai pays for answers not recorded)
+                                               # (--provider live pays for answers not recorded)
+uv run docparser run file.pdf --ai vision --provider live --model gemini-4-hydrogen   # Gemini (GEME_API_KEY)
 uv run docparser evaluate --help               # accuracy runs over a data set
 uv run docparser calibrate --help              # rebuild config/rates.json from calibration runs
-uv run docparser budget                        # what the ledger has spent
+uv run docparser budget                        # what each ledger has spent
+uv run python scripts/compare_models.py --help # two models side by side on the same documents
 ```
 
 For development: `uv run pre-commit install` and `uv run playwright install chromium` (the generator renders

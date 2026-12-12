@@ -172,6 +172,7 @@ def prompt_versions() -> dict[str, str]:
     """Every prompt the pipeline can send, by name: prompt:<name> -> v<n>."""
     from docparser.classify.classifier import PROMPT_VERSION as CLASSIFY
     from docparser.engines.column_map import PROMPT_VERSION as COLUMN_MAP
+    from docparser.engines.table_ai import PROMPT_VERSION as TABLE_AI
     from docparser.engines.text_ai import PROMPT_VERSION as TEXT_AI
     from docparser.engines.text_ai import UNTRUSTED_VERSION as TEXT_AI_UNTRUSTED
     from docparser.engines.vision_ai import PROMPT_VERSION as VISION
@@ -180,6 +181,7 @@ def prompt_versions() -> dict[str, str]:
     found = {
         "classify": CLASSIFY,
         "column_map": COLUMN_MAP,
+        "table_ai": TABLE_AI,
         "text_ai": TEXT_AI,
         "text_ai_untrusted": TEXT_AI_UNTRUSTED,
         "vision": VISION,

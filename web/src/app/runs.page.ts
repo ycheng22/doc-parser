@@ -12,8 +12,8 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
       <section aria-labelledby="start">
         <h1 id="start" class="text-2xl font-semibold tracking-tight">Read a document</h1>
         <p class="mt-2 text-muted max-w-prose">
-          Each value comes back with a colour: green only where this kind of evidence was measured right at least 95%
-          of the time. Everything else says why it needs a look.
+          Each value comes back with a colour: green only when a check confirms it and this kind of evidence was
+          measured right at least 99% of the time. Everything else says why it needs a look.
         </p>
 
         @if (api.publicMode()) {

@@ -58,5 +58,7 @@ fields:
 checks:
   - use: balance_equals
     args: {opening: opening_balance, changes: transactions.amount, closing: closing_balance}
+  - use: totals_balance
+    args: {opening: opening_balance, in: total_credits, out: total_debits, closing: closing_balance}
   - use: date_order
     args: {dates: [period_start, period_end]}

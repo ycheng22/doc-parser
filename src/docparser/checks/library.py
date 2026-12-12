@@ -68,6 +68,12 @@ def _balance_equals(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     return opening + changes == closing, f"{opening} + {changes} = {opening + changes}, printed {closing}"
 
 
+def _totals_balance(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
+    opening, money_in, money_out, closing = (_one(a[k], v, z) for k in ("opening", "in", "out", "closing"))
+    result = opening + money_in - abs(money_out)
+    return result == closing, f"{opening} + {money_in} - {abs(money_out)} = {result}, printed {closing}"
+
+
 def _date_order(a: dict, v: Values, z: frozenset[str]) -> tuple[bool, str]:
     dates = []
     for reference in a["dates"]:
@@ -181,6 +187,7 @@ CHECKS: dict[str, Callable[[dict, Values, frozenset[str]], tuple[bool, str]]] = 
     "sum_equals": _sum_equals,
     "difference_equals": _difference_equals,
     "balance_equals": _balance_equals,
+    "totals_balance": _totals_balance,
     "date_order": _date_order,
     "amortization": _amortization,
     "rate_of": _rate_of,

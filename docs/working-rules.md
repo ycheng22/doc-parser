@@ -88,7 +88,8 @@ changes them. Where a rule came from a phase, the phase is named; the design is
 
 ## Next phases
 
-- **Phase 8, demo page**: what it does, how it is built, the evidence view, how accurate it is. Ideas the owner liked
+- **Phase 9, demo page** (phase 8 became engine gaps): the owner picked the flow, one scrolling story with a step-by-step
+  replay inside it. What it does, how it is built, the evidence view, how accurate it is. Ideas the owner liked
   (not decided): click a field to see its evidence, a "try to break it" gallery of planted problems, an honesty
   scoreboard, a cost-versus-accuracy ladder, an animated architecture diagram, a replay-at-$0 terminal clip, a
   recorded app session, a 30-second README.

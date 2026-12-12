@@ -1,0 +1,42 @@
+{
+ "key": "06ec20618ee5696e6d3dd6b7ec1e9417c816a1957beb3fd1d2b83a550baafb7f",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "loan_amount": {
+   "value": "$20,100.00",
+   "line": "L3",
+   "quote": "Loan amount $20,100.00"
+  },
+  "apr": {
+   "value": "24%",
+   "line": "L4",
+   "quote": "Interest rate 24%"
+  },
+  "term_months": {
+   "value": "24",
+   "line": "L5",
+   "quote": "Number of monthly payments 24"
+  },
+  "monthly_payment": {
+   "value": "$1,049.27",
+   "line": "L6",
+   "quote": "Payment amount $1,049.27"
+  },
+  "prepayment_penalty": {
+   "value": "UNKNOWN",
+   "line": null,
+   "quote": null
+  },
+  "variable_rate": {
+   "value": "YES",
+   "line": "L65",
+   "quote": "Rate adjustment. The interest rate on this loan may increase or decrease as the index rises or falls."
+  }
+ },
+ "error": null,
+ "input_tokens": 1995,
+ "cached_input_tokens": 0,
+ "output_tokens": 162
+}

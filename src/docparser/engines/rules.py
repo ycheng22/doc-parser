@@ -33,7 +33,7 @@ from docparser.engines.base import (
     scalar_fields,
     words,
 )
-from docparser.engines.tables import Layout, layout_of, read_tables
+from docparser.engines.tables import Layout, item_field, layout_of, read_item_lines, read_tables
 from docparser.intake.inspect import DOCX
 from docparser.registry.model import DocSchema, FieldSpec
 
@@ -128,6 +128,9 @@ def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
                 label, field, rest = found
                 if field.type is FieldType.text and cell.id in in_rows:
                     continue  # a name is not read from inside a table's rows
+                if field.type is FieldType.text and _caption_goes_on(rest):
+                    run.notes.append(f'rules: {field.name} caption continues ("{label} ..."), not read')
+                    continue  # "Lender representative": another caption, not the lender's
                 boxed = bool(BOX.match(cell.text)) or (i > 0 and bool(BOX_CELL.match(line.cells[i - 1].text)))
                 made = _anchored(
                     field,
@@ -157,7 +160,22 @@ def run_rules(document: CanonicalDocument, schema: DocSchema) -> EngineRun:
     period = period_from(run.candidates)
     scalar_labels = [label for label, _ in labels]
     run.candidates += read_tables(document, schema, layout, period, scalar_labels, run.notes)
+    item = item_field(schema)
+    if (
+        item is not None
+        and not any(c.field == item.name for c in run.candidates)
+        and not any(
+            n.startswith(f"rules: {item.name} row ") for n in run.notes
+        )  # a broken table is not replaced
+    ):
+        run.candidates += read_item_lines(document, schema, period, scalar_labels, run.notes)
     return run
+
+
+def _caption_goes_on(rest: str) -> bool:
+    """What follows a label in its cell is more caption, not a value: one to three lower-case words, as in "Lender
+    representative" or "Borrower signature"."""
+    return bool(re.fullmatch(r"[a-z]+(?: [a-z]+){0,2}", rest))
 
 
 def _pattern(label: str) -> re.Pattern[str]:

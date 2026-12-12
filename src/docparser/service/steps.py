@@ -24,7 +24,8 @@ def registry() -> dict[str, DocSchema]:
     s = get_settings()
     found: dict[str, DocSchema] = {}
     approved = s.home / "schemas"
-    if approved.is_dir() and approved.resolve() != s.repo_schemas.resolve():
+    # an empty folder (every draft rejected, or made by hand) holds nothing to add, and load_registry refuses one
+    if approved.is_dir() and approved.resolve() != s.repo_schemas.resolve() and any(approved.glob("*.yaml")):
         found.update(load_registry(approved))
     found.update(load_registry(s.repo_schemas))
     return found

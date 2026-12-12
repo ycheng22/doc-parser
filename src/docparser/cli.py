@@ -206,7 +206,7 @@ def evaluate(
 ) -> None:
     """Score a system: oracle, native, rules (no OCR), ocr (rules with OCR), text (+ column map and text AI) or
     vision (+ vision crops). --system baseline --results FILE scores stored baseline answers, every one counted as
-    confirmed since the baseline shows no doubt. AI systems replay recorded answers; --provider openai pays for new
+    confirmed since the baseline shows no doubt. AI systems replay recorded answers; --provider live pays for new
     ones, after printing the most it could cost. --only-files FILE keeps the corpus files listed in FILE.
     --classify runs without the truth's type (text and vision systems break ties with AI) and scores with the truth's
     schema: every field of a misclassified document counts as missed; a document of no registered type gets an
@@ -398,27 +398,30 @@ def _runtime(
     `questions`, each document's custom questions have an allowance of their own."""
     if system not in {"text", "vision"}:
         return None
-    from docparser.ai.ledger import CONFIRM_ABOVE_USD, Ledger
+    from docparser.ai.ledger import CONFIRM_ABOVE_USD
     from docparser.ai.prices import price
-    from docparser.ai.runtime import PER_DOCUMENT_USD, make_runtime
+    from docparser.ai.providers import ledger_for, per_document_usd, runtime
     from docparser.engines.custom import QUESTION_USD
     from docparser.registry.draft import DRAFT_USD
 
-    if provider not in {"replay", "openai"}:
-        raise typer.BadParameter("provider is replay or openai")
+    if provider == "openai":  # the old name: the model now picks the vendor
+        provider = "live"
+    if provider not in {"replay", "live"}:
+        raise typer.BadParameter("provider is replay or live (openai is accepted for live)")
     price(model)  # fails early on a model without a price
-    if provider == "openai":
-        each = PER_DOCUMENT_USD + (DRAFT_USD if drafts else 0) + (QUESTION_USD if questions else 0)
+    if provider == "live":
+        each = per_document_usd(model) + (DRAFT_USD if drafts else 0) + (QUESTION_USD if questions else 0)
         bound = documents * each
         extras = [w for w, on in (("a schema draft", drafts), ("custom questions", questions)) if on]
+        ledger = ledger_for(model)
         typer.echo(
-            f"{documents} documents, at most ${bound:.4f} of new AI calls "
+            f"{documents} documents, at most ${bound:.4f} of new {model} calls "
             f"(${each} per document{', ' + ' and '.join(extras) + ' included' if extras else ''}); "
-            f"spent so far ${Ledger().spent():.4f}"
+            f"spent so far ${ledger.spent():.4f} of ${ledger.cap}"
         )
         if bound > CONFIRM_ABOVE_USD and not yes:
             typer.confirm("Spend up to this much?", abort=True)
-    return make_runtime(provider, model)
+    return runtime(provider, model)
 
 
 @app.command()
@@ -643,12 +646,17 @@ def calibrate(
 
 @app.command()
 def budget() -> None:
-    """Show what the project has spent on OpenAI."""
+    """Show what the project has spent: OpenAI first (the line scripts read), then Gemini once it has a ledger."""
     from docparser.ai.ledger import Ledger
+    from docparser.ai.providers import ledger_for
 
     ledger = Ledger()
     spent = ledger.spent()
     typer.echo(f"spent ${spent:.4f}, remaining ${ledger.cap - spent:.4f}, cap ${ledger.cap}")
+    gemini = ledger_for("gemini-")
+    if gemini.path.exists() or gemini.cap:
+        spent = gemini.spent()
+        typer.echo(f"gemini: spent ${spent:.4f}, remaining ${gemini.cap - spent:.4f}, cap ${gemini.cap}")
 
 
 @app.command()

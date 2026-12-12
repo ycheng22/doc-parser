@@ -297,7 +297,7 @@ The real set never sets the percentages; it tests whether they hold on real docu
 
 **Targets:** false green ≤ 1%; accuracy at least equal to the baseline at no more than 25% of its AI cost. If a target is missed, the real number is published. [Call]
 
-*As built (phase 5): calibration is layouts C and D of the three corpora plus new households in `data/cal2-*` (2,960 documents); the test set is layout E, run once with the rates frozen. The real set is 100 CORD test receipts, 20 CFPB agreements with 10 yes/no questions (labels drafted by a Claude subagent; the owner spot-check of 5 had not come back when published, 0 checked) and 20 IRS W-2 forms as PDF and as scan; no 1099. The W-2 builder imports pypdf only when it runs (the uv `dev` group); without that group it stops with a clear error rather than making pypdf a runtime dependency. On test: false green 0 of 514 values (bound 0.58%), met at value level assuming independent values; at document level 0 of 185 documents, bound 1.61%, not shown under 1%; accuracy below the baseline's by 12–16 points, missed; cost under 25% on hard documents only.*
+*As built (phase 5): calibration is layouts C and D of the three corpora plus new households in `data/cal2-*` (2,960 documents); the test set is layout E, run once with the rates frozen (run a second time in phase 8, labelled so, after fixes found on the development samples; nothing was changed after seeing it). The real set is 100 CORD test receipts, 20 CFPB agreements with 10 yes/no questions (labels drafted by a Claude subagent; the owner spot-check of 5 had not come back when published, 0 checked) and 20 IRS W-2 forms as PDF and as scan; no 1099. The W-2 builder imports pypdf only when it runs (the uv `dev` group); without that group it stops with a clear error rather than making pypdf a runtime dependency. On test: false green 0 of 514 values (bound 0.58%), met at value level assuming independent values; at document level 0 of 185 documents, bound 1.61%, not shown under 1%; accuracy below the baseline's by 12–16 points, missed; cost under 25% on hard documents only.*
 
 ## 9. Demo page [Owner]
 
@@ -325,7 +325,8 @@ Each phase ends with something that runs and a measured result. Size is relative
 | 5 | Confidence | Larger calibration set, measured rates, colors, cross-file checks, real set | Frozen test run; false-green rate reported | M |
 | 6 | Service | API, worker and queue, resume and retry, logs and traces, Docker, local app | A clone runs with one command | M |
 | 7 | Live server | Cloud Run (the phase 6 image, inline jobs), Neon, Cloudflare Pages for the app, two GitHub Actions deploys, a per-IP limit; visitors use the samples and their own questions, no uploads | The app runs live at near-zero cost | M |
-| 8 | Demo | Recorded export, archify pieces, GIF, page, README | Public page live | M |
+| 8 | Engine gaps | Root-cause fixes for what the live samples showed (OCR punctuation, captions, wrapped rows, header-less items), a totals check, an AI fallback for tables code cannot read, rates rebuilt, the test set run a second time | The samples read as a person reads them; test accuracy and greens reported against phase 5 | M |
+| 9 | Demo | One scrolling story with a step-by-step replay inside it; recorded export, archify pieces, GIF, README | Public page live | M |
 
 *Phase 4 as built: the eight types with plain documents only (no hard set, no handwriting, W-2 only, no checkboxes), 10 documents per cell; the local Claude agent provider moved to phase 6 with the owner's approval. Results: `docs/results/phase-4-breadth.md`.*
 
@@ -333,6 +334,8 @@ Each phase ends with something that runs and a measured result. Size is relative
 
 *Phase 6 as built: the service and the local app; a clone runs with one command (section 6.11). The old phase 7 was
 split in two: 7 puts the service live, 8 is the demo page. Results: `docs/results/phase-6-service.md`.*
+
+*Phase 8 as built: phase 7's live samples showed gaps a person would not, so the demo moved to phase 9 and phase 8 fixed the engine first (owner's call). Code fixes at the root cause; an AI fallback (`table_ai`) only for tables code still cannot read, every row checked against its cited lines; a `totals_balance` check for bank statements. The test set ran a second time, after fixes found on the development samples: accuracy 90.2% / 85.0% / 92.6% (generated, hard, breadth; phase 5: 84.5 / 83.5 / 84.8), greens 406 / 475 / 131, false greens 0 / 2 / 0. Results: `docs/results/phase-8-engine-gaps.md`. Gemini 4 Hydrogen was added as a second provider beside gpt-6-luna, with its own ledger and an owner-approved budget, and compared on a test sample: `docs/results/model-comparison.md`.*
 
 Until phase 6 the engine is a Python package with a command line. Phases 0–3 are the heart of the project; if time runs short, cut types in phase 4, not phases 0–3 or 5.
 

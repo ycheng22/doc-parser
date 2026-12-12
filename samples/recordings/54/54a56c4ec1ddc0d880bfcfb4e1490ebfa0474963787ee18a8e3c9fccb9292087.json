@@ -1,0 +1,22 @@
+{
+ "key": "54a56c4ec1ddc0d880bfcfb4e1490ebfa0474963787ee18a8e3c9fccb9292087",
+ "model": "gpt-6-luna",
+ "prompt_version": "text_ai.v2",
+ "task": "text_ai",
+ "output": {
+  "notice_days": {
+   "value": "30",
+   "line": "L5",
+   "quote": "Property address 798 Mill Pond Dr, Stonebrook Notice period (days) 30"
+  },
+  "rent_can_rise": {
+   "value": "NO",
+   "line": "L12",
+   "quote": "Rent. The rent will stay the same throughout the term, from the start date until the end date. It cannot be raised during that time."
+  }
+ },
+ "error": null,
+ "input_tokens": 1274,
+ "cached_input_tokens": 0,
+ "output_tokens": 87
+}

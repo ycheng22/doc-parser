@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from docparser.contracts.candidate import Candidate, Engine
 from docparser.contracts.document import Block, BlockKind, CanonicalDocument
-from docparser.contracts.values import FieldType, normalize
+from docparser.contracts.values import FieldType
 from docparser.engines.base import Period, candidate, column_role, label_of, read_text, words
 from docparser.registry.model import DocSchema, FieldSpec
 
@@ -207,6 +207,13 @@ def _wraps(previous: list[Block], continuation: list[Block]) -> bool:
     return True
 
 
+def _aligned(lead: list[Block], continuation: list[Block]) -> bool:
+    """Text under a row whose description was wrapped above it, starting where that description starts."""
+    if any(b.location.kind != "page_box" for b in lead + continuation):
+        return True
+    return all(any(abs(p.location.x0 - b.location.x0) < 0.02 for p in lead) for b in continuation)
+
+
 def field_column(field: FieldSpec, name: str):
     return next(c for c in field.columns if c.name == name)
 
@@ -253,6 +260,9 @@ def read_tables(
             continue
         sign = _direction(heading, field)
         last_cells: list[Block] = []
+        held: tuple[int, str, str, list[Block], str | None] | None = None  # a text-only row, maybe a lead-in
+        # the row a lead-in was moved into, the lead-in's cells, and where they end in the evidence
+        after_lead: tuple[int, list[Block], int] | None = None
         for n, row in enumerate(table.rows, 1):
             if field is None:
                 break
@@ -274,8 +284,9 @@ def read_tables(
             text_columns = [
                 k for k, (name, _) in roles.items() if field_column(field, name).type is FieldType.text
             ]
-            if any(k in cells and normalize(FieldType.money, cells[k].text) for k in text_columns):
-                field = None  # an amount where a description belongs: the table has ended
+            if any(k in cells and AMOUNT.fullmatch(cells[k].text.strip()) for k in text_columns):
+                field = None  # an amount where a description belongs: the table has ended (not "5397266", a
+                # reference number wrapped under its description)
                 continue
             values: dict[str, str | None] = {c.name: None for c in field.columns}
             amounts: list[tuple[str, str]] = []
@@ -304,11 +315,43 @@ def read_tables(
                 if switch is not False:
                     field = switch
                     continue
-                if rows and _wraps(last_cells, list(cells.values())):
-                    name = next(iter(filled))
+                name = next(iter(filled))
+                before = rows[-1][name] if rows else None
+                below_lead = after_lead is not None and after_lead[0] == n - 1
+                if rows and (
+                    _wraps(last_cells, list(cells.values()))
+                    or (below_lead and _aligned(after_lead[1], list(cells.values())))
+                ):
                     rows[-1][name] = f"{rows[-1][name] or ''} {filled[name]}".strip()  # a wrapped description
+                    if (
+                        below_lead
+                    ):  # the end of a description wrapped around its row's line, not a new lead-in
+                        at = after_lead[
+                            2
+                        ]  # cited right after the lead-in, so the description reads in one piece
+                        used[at:at] = [cells[k] for k in roles if k in cells]
+                        continue
                     used += [cells[k] for k in roles if k in cells]
+                held = (n, name, filled[name], list(cells.values()), before)
                 continue
+            lead_in, held = held, None
+            text_names = {
+                name for name, _ in roles.values() if field_column(field, name).type is FieldType.text
+            }
+            if (
+                lead_in is not None
+                and lead_in[0] == n - 1
+                and text_names
+                and all(values[t] is None for t in text_names)
+                and all(v not in (None, "?") for k, v in values.items() if k not in text_names)
+            ):
+                # the description wrapped above its row (date and amounts on its middle line): it belongs here
+                _, name, lead, lead_cells, before = lead_in
+                if rows and rows[-1][name] != before:
+                    rows[-1][name] = before
+                values[name] = lead
+                used += lead_cells
+                after_lead = (n, lead_cells, len(used))
             if any(v in (None, "?") for v in values.values()):
                 broken.add(field.name)
                 notes.append(f"{engine.value}: {field.name} row {n} of {table.id} incomplete")
@@ -327,3 +370,81 @@ def read_tables(
         found.append(candidate(engine, schema.field(name), rows, evidence[name], raw=None))
         notes.append(f"{engine.value}: {name} proposed as table_total-bounded rows ({len(rows)})")
     return found
+
+
+def item_field(schema: DocSchema) -> FieldSpec | None:
+    """The schema's one table of a text column and a money column (a receipt's items, a bill's lines); None when it
+    has none, or more than one (a pay stub's earnings and deductions), because a list without a header could then be
+    either."""
+    found = [
+        f
+        for f in schema.fields
+        if f.type is FieldType.table
+        and len(f.columns) == 2
+        and {c.type for c in f.columns} == {FieldType.text, FieldType.money}
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+MIN_ITEM_LINES = 2
+
+
+def _item_line(text: str, labels: list[str]) -> tuple[str, str] | None:
+    """ "Rice 5lb $3.62": text, then exactly one printed amount at the end, holding no other field's label."""
+    amounts = list(AMOUNT.finditer(text))
+    if len(amounts) != 1 or text[amounts[0].end() :].strip():
+        return None
+    caption = text[: amounts[0].start()].strip()
+    if len(re.findall(r"[A-Za-z]", caption)) < 2 or TOTAL.search(caption):
+        return None
+    padded = f" {words(caption)} "
+    if any(f" {words(label)} " in padded for label in labels if words(label)):
+        return None
+    return caption, amounts[0].group(0)
+
+
+def item_runs(
+    document: CanonicalDocument, labels: list[str], before: list[str] | None = None
+) -> list[list[tuple[list[str], str, str]]]:
+    """Runs of at least MIN_ITEM_LINES consecutive lines shaped like items (block ids, text, amount); a run ends at
+    the first line that is not, such as "Items total $55.26". With `before`, only runs whose next line holds one of
+    those labels: an item list sits right above its totals, and lines after a total (cash tendered, change due) are
+    not items."""
+    from docparser.engines.retrieval import lines_of
+
+    wanted = [f" {words(label)} " for label in before or [] if words(label)]
+    runs: list[list[tuple[list[str], str, str]]] = []
+    current: list[tuple[list[str], str, str]] = []
+    for ids, text in [*lines_of(document), ([], "")]:
+        found = _item_line(" ".join(text.split()), labels) if text else None
+        if found:
+            current.append((ids, *found))
+            continue
+        follows = f" {words(text)} "
+        if len(current) >= MIN_ITEM_LINES and (before is None or any(w in follows for w in wanted)):
+            runs.append(current)
+        current = []
+    return runs
+
+
+def read_item_lines(
+    document: CanonicalDocument, schema: DocSchema, period: Period, labels: list[str], notes: list[str]
+) -> list[Candidate]:
+    """The schema's item table read from the first run of item lines, when no table with a header held it."""
+    field = item_field(schema)
+    totals = [label for f in schema.fields if f.type is FieldType.money for label in f.labels]
+    runs = item_runs(document, labels, before=totals) if field else []
+    if field is None or not runs:
+        return []
+    text_col = next(c for c in field.columns if c.type is FieldType.text)
+    money_col = next(c for c in field.columns if c.type is FieldType.money)
+    blocks = {b.id: b for b in document.blocks}
+    rows, cited = [], []
+    for ids, caption, amount in runs[0]:
+        value = read_text(money_col, amount, period)
+        if value is None:
+            return []
+        rows.append({text_col.name: caption, money_col.name: value})
+        cited += [blocks[i] for i in ids if i in blocks]
+    notes.append(f"rules: {field.name} read from {len(rows)} lines without a header")
+    return [candidate(Engine.rules, field, rows, cited, raw=None)]

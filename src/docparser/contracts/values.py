@@ -72,7 +72,17 @@ def normalize(field_type: FieldType, raw: str, *, period: tuple[date, date] | No
     return _plain_number(text.removesuffix("%").strip() if field_type is FieldType.percent else text)
 
 
+_OCR_TAIL_MONEY = ".,:;"  # a trailing "-" is a minus sign ("45.00-"), so it is not stripped as noise
+_OCR_TAIL_DATE = ".,-:;"
+_DOT_GROUPED = re.compile(r"[0-9]{1,3}(?:\.[0-9]{3})+\.[0-9]{2}")  # "3.170.24": dots group thousands (OCR)
+
+
 def _money(text: str) -> str | None:
+    # OCR punctuation: one stray mark before or after an amount ("$2,772.51." or ";$45.00")
+    if text and text[-1] in _OCR_TAIL_MONEY:
+        text = text[:-1].rstrip()
+    if text and text[0] in _OCR_TAIL_MONEY and not re.match(r"\.[0-9]{2}$", text):
+        text = text[1:].lstrip()
     bracketed = text.startswith("(") and text.endswith(")")
     if bracketed:
         text = text[1:-1].strip()
@@ -84,6 +94,9 @@ def _money(text: str) -> str | None:
         text = text[1:]
     if text.endswith("-"):
         signs, text = signs + "-", text[:-1].strip()
+    if _DOT_GROUPED.fullmatch(text) and not signs and not bracketed:  # one OCR defect is repaired, not two
+        whole, cents = text.rsplit(".", 1)
+        text = f"{whole.replace('.', '')}.{cents}"
     if len(signs) + bracketed > 1 or not _MONEY.fullmatch(text):
         return None
     amount = Decimal(text.replace(",", ""))
@@ -109,6 +122,8 @@ def _safe_date(year: int, month: int, day: int) -> date | None:
 
 def _date(text: str, period: tuple[date, date] | None) -> date | None:
     text = _TIME.sub("", text)
+    if text and text[-1] in _OCR_TAIL_DATE:  # OCR punctuation: "8 Dec 2025."
+        text = text[:-1].rstrip()
     if m := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", text):
         return _safe_date(int(m[1]), int(m[2]), int(m[3]))
     if m := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})", text):

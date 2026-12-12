@@ -8,8 +8,9 @@ import { Api, Report } from './api.service';
   template: `
     <h1 class="text-2xl font-semibold tracking-tight">How accurate it is</h1>
     <p class="mt-2 max-w-prose text-muted">
-      A value is green only when values with the same kind of evidence were right at least 95% of the time on the
-      calibration set (the lower bound of an exact 95% interval), so a wrong green should be rare.
+      A value is green only when a check confirms it and values with the same kind of evidence were measured right at
+      least 99% of the time on the calibration set (the exact one-sided 95% lower bound, on at least 30 examples), so a
+      wrong green should be rare.
     </p>
 
     <div class="mt-8 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
