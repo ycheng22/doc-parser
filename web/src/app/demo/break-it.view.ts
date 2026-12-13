@@ -111,17 +111,19 @@ function lease(s: Saved): Card {
 @Component({
   selector: 'dp-break-it',
   template: `
-    <div class="grid gap-4 md:grid-cols-2">
+    <div class="grid gap-5 md:grid-cols-2">
       @for (c of cards(); track c.name) {
-        <article class="flex flex-col rounded-lg border border-rule bg-white p-5">
-          <h3 class="text-lg font-semibold">{{ c.label }}</h3>
-          <p class="mt-2 text-[0.95rem] leading-relaxed text-demo-muted">
-            <span class="font-medium text-demo-ink">Planted.</span> {{ c.planted }}
+        <article class="dp-card flex flex-col p-6">
+          <h3 class="dp-h3">{{ c.label }}</h3>
+          <p class="dp-body mt-2.5">
+            <span class="font-semibold text-demo-ink">Planted.</span> {{ c.planted }}
           </p>
-          <p class="mt-2 text-[0.95rem] leading-relaxed text-demo-muted">
-            <span class="font-medium text-demo-ink">What it did.</span> {{ c.did }}
+          <p class="dp-body mt-2.5">
+            <span class="font-semibold text-demo-ink">What it did.</span> {{ c.did }}
           </p>
-          <ul class="mt-4 space-y-1.5 border-t border-rule/70 pt-3 font-plex-cond text-sm">
+          <ul
+            class="mt-5 space-y-2 rounded-lg bg-paper px-3.5 py-3 font-plex-cond text-[12.5px] leading-snug"
+          >
             @for (p of c.proof; track $index) {
               <li class="flex items-baseline gap-2">
                 <span
@@ -135,17 +137,14 @@ function lease(s: Saved): Card {
           </ul>
           <button
             type="button"
-            class="mt-4 self-start rounded-md border border-band px-3 py-1.5 text-sm font-medium text-band hover:bg-band hover:text-station-lit"
+            class="dp-btn dp-btn-ghost dp-btn-sm mt-5 self-start"
             (click)="see.emit({ name: c.name, label: c.label })"
           >
             See it read
           </button>
         </article>
       } @empty {
-        <div
-          class="h-64 rounded-lg border border-rule bg-white md:col-span-2"
-          aria-busy="true"
-        ></div>
+        <div class="dp-card h-64 md:col-span-2" aria-busy="true"></div>
       }
     </div>
   `,

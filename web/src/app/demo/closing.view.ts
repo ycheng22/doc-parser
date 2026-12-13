@@ -62,32 +62,36 @@ const NOTES = [
   selector: 'dp-closing',
   imports: [RouterLink],
   template: `
-    <section id="limits" aria-labelledby="limits-title" class="scroll-mt-16 py-14">
-      <h2 id="limits-title" class="text-2xl font-semibold tracking-tight">Known limits</h2>
-      <div class="mt-5 grid gap-6 md:grid-cols-3">
-        <div class="border-l-2 border-bad pl-4">
-          <p class="text-[1.6rem] font-semibold tabular-nums">
+    <section id="limits" aria-labelledby="limits-title" class="scroll-mt-20 pt-20 md:pt-28">
+      <h2 id="limits-title" class="dp-h2">Known limits</h2>
+      <div class="mt-8 grid gap-5 md:grid-cols-3">
+        <div class="dp-card border-t-[3px] border-t-bad p-6">
+          <p
+            class="font-display text-[2rem] leading-none font-semibold tracking-tight tabular-nums"
+          >
             <a [href]="cord.source" class="hover:underline">{{ cord.accuracy }}%</a>
           </p>
-          <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+          <p class="dp-body mt-3">
             Real printed receipts (the CORD set) read at {{ cord.accuracy }}%, with
             {{ cord.green === 0 ? 'none' : cord.green }} green. Real-world receipts are the weakest
             case.
           </p>
         </div>
-        <div class="border-l-2 border-doubt pl-4">
-          <p class="text-[1.6rem] font-semibold tabular-nums">
+        <div class="dp-card border-t-[3px] border-t-doubt p-6">
+          <p
+            class="font-display text-[2rem] leading-none font-semibold tracking-tight tabular-nums"
+          >
             <a [href]="p8" class="hover:underline">{{ hard.wrong }} of {{ hard.green }}</a>
           </p>
-          <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+          <p class="dp-body mt-3">
             Green values wrong on the hard test set: header-less receipt items kept a leading "→"
             bullet in their labels. Every amount was right. The test set is never tuned on, so it is
             not fixed yet.
           </p>
         </div>
-        <div class="border-l-2 border-rule pl-4">
-          <p class="text-base font-semibold">What is next</p>
-          <ul class="mt-2 list-disc space-y-1 pl-4 text-[0.95rem] leading-relaxed text-demo-muted">
+        <div class="dp-card border-t-[3px] border-t-none p-6">
+          <p class="dp-h3">What is next</p>
+          <ul class="dp-body mt-3 list-disc space-y-1.5 pl-4 marker:text-none">
             @for (n of next; track $index) {
               <li>{{ n }}</li>
             }
@@ -96,17 +100,17 @@ const NOTES = [
       </div>
     </section>
 
-    <section aria-labelledby="eng-title" class="border-t border-rule py-14">
-      <h2 id="eng-title" class="text-2xl font-semibold tracking-tight">Engineering notes</h2>
-      <dl class="mt-5 grid gap-x-8 gap-y-6 md:grid-cols-2 lg:grid-cols-3">
+    <section aria-labelledby="eng-title" class="pt-20 md:pt-28">
+      <h2 id="eng-title" class="dp-h2">Engineering notes</h2>
+      <dl class="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         @for (n of notes; track n.title) {
-          <div>
-            <dt class="font-semibold">{{ n.title }}</dt>
-            <dd class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+          <div class="dp-card p-6">
+            <dt class="dp-h3 text-base">{{ n.title }}</dt>
+            <dd class="dp-body mt-2">
               {{ n.text }}
-              <span class="mt-1 flex flex-wrap gap-x-3 font-plex-cond text-sm">
+              <span class="mt-3 flex flex-wrap gap-x-3 gap-y-1 font-plex-cond text-xs">
                 @for (l of n.links; track l.href) {
-                  <a [href]="l.href" class="text-action hover:underline">{{ l.label }}</a>
+                  <a [href]="l.href" class="dp-link">{{ l.label }}</a>
                 }
               </span>
             </dd>
@@ -115,22 +119,18 @@ const NOTES = [
       </dl>
     </section>
 
-    <section class="flex flex-wrap items-center justify-between gap-4 border-t border-rule py-10">
-      <p class="max-w-xl text-lg leading-snug">
+    <section
+      class="dp-card my-20 flex flex-wrap items-center justify-between gap-6 bg-paper p-8 md:my-28 md:p-10"
+    >
+      <p
+        class="max-w-xl font-display text-xl leading-snug font-semibold tracking-tight md:text-2xl"
+      >
         Try it on the samples, or read the code: every number on this page links to the results file
         it came from.
       </p>
       <div class="flex gap-3">
-        <a
-          [href]="github"
-          class="rounded-md border border-band px-4 py-2 font-medium text-band hover:bg-band hover:text-station-lit"
-          >GitHub</a
-        >
-        <a
-          routerLink="/app"
-          class="rounded-md bg-band px-4 py-2 font-medium text-station-lit hover:bg-band-line"
-          >Open the app</a
-        >
+        <a [href]="github" class="dp-btn dp-btn-ghost">GitHub</a>
+        <a routerLink="/app" class="dp-btn dp-btn-primary">Open the app</a>
       </div>
     </section>
   `,

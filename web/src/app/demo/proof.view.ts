@@ -28,27 +28,27 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
 @Component({
   selector: 'dp-proof',
   template: `
-    <div class="grid grid-cols-1 gap-10 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-x-10 gap-y-16 lg:grid-cols-2">
       <!-- layers -->
       <figure class="lg:col-span-2">
-        <figcaption class="mb-3">
-          <h3 class="text-lg font-semibold">
-            Accuracy as each layer is added, on the three test sets
-          </h3>
-          <p class="mt-1 text-sm text-demo-muted">
+        <figcaption class="mb-4">
+          <h3 class="dp-h3">Accuracy as each layer is added, on the three test sets</h3>
+          <p class="dp-body mt-2 max-w-3xl">
             Layers measured in
-            <a [href]="layers.source" class="text-action hover:underline">phase 5</a>; the last
-            point is <a [href]="p58.source" class="text-action hover:underline">phase 8</a>, after
-            the fixes. Text AI is the big step: it reads what rules and OCR could not.
+            <a [href]="layers.source" class="dp-link">phase 5</a>; the last point is
+            <a [href]="p58.source" class="dp-link">phase 8</a>, after the fixes. Text AI is the big
+            step: it reads what rules and OCR could not.
           </p>
         </figcaption>
-        <div class="rounded-lg border border-rule bg-white p-3 md:p-5">
-          <ul class="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <div class="dp-card p-4 md:p-6">
+          <ul class="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm font-medium">
             @for (s of series; track s.key) {
               <li class="flex items-center gap-2">
                 <span class="inline-block h-0.5 w-5 rounded" [style.background]="s.colour"></span>
                 {{ s.name }}
-                <span class="tabular-nums text-demo-muted">{{ pct(s.last) }} in phase 8</span>
+                <span class="font-normal tabular-nums text-demo-muted"
+                  >{{ pct(s.last) }} in phase 8</span
+                >
               </li>
             }
           </ul>
@@ -69,7 +69,7 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
                   [attr.x2]="w - r"
                   [attr.y1]="y(g)"
                   [attr.y2]="y(g)"
-                  stroke="#e4e9ee"
+                  stroke="#e9edf2"
                 />
                 <text
                   [attr.x]="l - 8"
@@ -98,7 +98,7 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
                 [attr.x2]="(x(steps.length - 2) + x(steps.length - 1)) / 2"
                 [attr.y1]="t"
                 [attr.y2]="h - b"
-                stroke="#c9d3dd"
+                stroke="#c3ccd7"
                 stroke-dasharray="3 3"
               />
               @for (s of series; track s.key) {
@@ -145,7 +145,9 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
             </svg>
           </div>
           <details class="mt-2 text-sm">
-            <summary class="cursor-pointer text-demo-muted">The numbers</summary>
+            <summary class="cursor-pointer font-medium text-demo-muted hover:text-demo-ink">
+              The numbers
+            </summary>
             <div class="overflow-x-auto">
               <table class="mt-2 w-full text-left tabular-nums">
                 <thead class="text-demo-muted">
@@ -174,123 +176,119 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
 
       <!-- baseline -->
       <section>
-        <h3 class="text-lg font-semibold">Against one AI pass on every page</h3>
-        <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+        <h3 class="dp-h3">Against one AI pass on every page</h3>
+        <p class="dp-body mt-2">
           A sample of each test set (plain core is the generated set, hard core the hard set, phase
           4 types the breadth set), phase 5. A single AI pass reads more, and cannot tell you which
           of its values are wrong.
         </p>
-        <div class="mt-3 overflow-x-auto rounded-lg border border-rule bg-white">
-          <table class="w-full text-left text-sm tabular-nums">
-            <thead class="text-demo-muted">
+        <div class="dp-card mt-4 overflow-x-auto">
+          <table class="dp-table">
+            <thead>
               <tr>
-                <th class="px-3 py-2 font-medium">Documents</th>
-                <th class="px-3 py-2 font-medium">Accuracy, system / AI pass</th>
-                <th class="px-3 py-2 font-medium">Wrong values shown as right</th>
-                <th class="px-3 py-2 font-medium">AI cost, share of the AI pass</th>
+                <th>Documents</th>
+                <th>Accuracy, system / AI pass</th>
+                <th>Wrong values shown as right</th>
+                <th>AI cost, share of the AI pass</th>
               </tr>
             </thead>
             <tbody>
               @for (row of baseline.rows; track row.set) {
-                <tr class="border-t border-rule/60">
-                  <td class="px-3 py-2">{{ row.set }}</td>
-                  <td class="px-3 py-2">{{ pct(row.system) }} / {{ pct(row.baseline) }}</td>
-                  <td class="px-3 py-2">
+                <tr>
+                  <td>{{ row.set }}</td>
+                  <td>{{ pct(row.system) }} / {{ pct(row.baseline) }}</td>
+                  <td>
                     <span class="font-semibold">{{ row.systemWrongGreen }}</span> /
                     {{ row.baselineWrongShownRight }}
                   </td>
-                  <td class="px-3 py-2">{{ row.costShare }}%</td>
+                  <td>{{ row.costShare }}%</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-xs text-demo-muted">
+        <p class="dp-source">
           The system's "shown as right" counts green values; the AI pass presents every value as
           right. The baseline was not rerun after phase 8.
-          <a [href]="baseline.source" class="text-action hover:underline">Source</a>
+          <a [href]="baseline.source" class="dp-link">Source</a>
         </p>
       </section>
 
       <!-- phase 5 to 8 -->
       <section>
-        <h3 class="text-lg font-semibold">Phase 5 to phase 8, same test sets</h3>
-        <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+        <h3 class="dp-h3">Phase 5 to phase 8, same test sets</h3>
+        <p class="dp-body mt-2">
           Green values doubled, from {{ fmt(p58.green.total[0]) }} to {{ fmt(p58.green.total[1]) }}.
           Accuracy rose on all three.
         </p>
-        <div class="mt-3 overflow-x-auto rounded-lg border border-rule bg-white">
-          <table class="w-full text-left text-sm tabular-nums">
-            <thead class="text-demo-muted">
+        <div class="dp-card mt-4 overflow-x-auto">
+          <table class="dp-table">
+            <thead>
               <tr>
-                <th class="px-3 py-2 font-medium">Set</th>
-                <th class="px-3 py-2 font-medium">Accuracy</th>
-                <th class="px-3 py-2 font-medium">Green values</th>
+                <th>Set</th>
+                <th>Accuracy</th>
+                <th>Green values</th>
               </tr>
             </thead>
             <tbody>
               @for (s of sets; track s.key) {
-                <tr class="border-t border-rule/60">
-                  <td class="px-3 py-2">{{ names[s.key] }}</td>
-                  <td class="px-3 py-2">
-                    {{ pct(p58.accuracy[s.key][0]) }} → {{ pct(p58.accuracy[s.key][1]) }}
-                  </td>
-                  <td class="px-3 py-2">{{ p58.green[s.key][0] }} → {{ p58.green[s.key][1] }}</td>
+                <tr>
+                  <td>{{ names[s.key] }}</td>
+                  <td>{{ pct(p58.accuracy[s.key][0]) }} → {{ pct(p58.accuracy[s.key][1]) }}</td>
+                  <td>{{ p58.green[s.key][0] }} → {{ p58.green[s.key][1] }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-xs text-demo-muted">
-          <a [href]="p58.source" class="text-action hover:underline">Source</a>
+        <p class="dp-source">
+          <a [href]="p58.source" class="dp-link">Source</a>
         </p>
       </section>
 
       <!-- green rule -->
       <section>
-        <h3 class="text-lg font-semibold">The green rule, as built</h3>
-        <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+        <h3 class="dp-h3">The green rule, as built</h3>
+        <p class="dp-body mt-2">
           {{ rule.text }}
-          <a [href]="rule.source" class="text-action hover:underline">Source</a>
+          <a [href]="rule.source" class="dp-link">Source</a>
         </p>
-        <div class="mt-3 overflow-x-auto rounded-lg border border-rule bg-white">
-          <table class="w-full text-left text-sm tabular-nums">
-            <thead class="text-demo-muted">
+        <div class="dp-card mt-4 overflow-x-auto">
+          <table class="dp-table">
+            <thead>
               <tr>
-                <th class="px-3 py-2 font-medium">Set, phase 8</th>
-                <th class="px-3 py-2 font-medium">Green</th>
-                <th class="px-3 py-2 font-medium">Wrong</th>
-                <th class="px-3 py-2 font-medium">Wrong at most (95%)</th>
+                <th>Set, phase 8</th>
+                <th>Green</th>
+                <th>Wrong</th>
+                <th>Wrong at most (95%)</th>
               </tr>
             </thead>
             <tbody>
               @for (s of sets; track s.key) {
-                <tr class="border-t border-rule/60">
-                  <td class="px-3 py-2">{{ names[s.key] }}</td>
-                  <td class="px-3 py-2">{{ falseGreens[s.key].green }}</td>
-                  <td class="px-3 py-2">{{ falseGreens[s.key].wrong }}</td>
-                  <td class="px-3 py-2">{{ falseGreens[s.key].bound }}</td>
+                <tr>
+                  <td>{{ names[s.key] }}</td>
+                  <td>{{ falseGreens[s.key].green }}</td>
+                  <td>{{ falseGreens[s.key].wrong }}</td>
+                  <td>{{ falseGreens[s.key].bound }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-xs text-demo-muted">
-          <a [href]="falseGreens.source" class="text-action hover:underline">Source</a>
+        <p class="dp-source">
+          <a [href]="falseGreens.source" class="dp-link">Source</a>
         </p>
       </section>
 
       <!-- two providers -->
       <section>
-        <h3 class="text-lg font-semibold">
-          gpt-6-luna against Gemini 4 Hydrogen, 300 test documents
-        </h3>
-        <p class="mt-1 text-[0.95rem] leading-relaxed text-demo-muted">
+        <h3 class="dp-h3">gpt-6-luna against Gemini 4 Hydrogen, 300 test documents</h3>
+        <p class="dp-body mt-2">
           Gemini was right on {{ models.onlyGemini }} fields gpt-6-luna missed, and gpt-6-luna on
           {{ models.onlyLuna }} the other way (p = {{ models.p }}). Gemini is a little better and
           far dearer; gpt-6-luna stays the default.
         </p>
-        <div class="mt-3 space-y-3 rounded-lg border border-rule bg-white p-4 text-sm">
+        <div class="dp-card mt-4 space-y-4 p-5 text-sm">
           @for (m of modelRows; track m.name) {
             <div class="grid grid-cols-[9.5rem_1fr] items-center gap-x-3 gap-y-1">
               <span class="font-medium">{{ m.name }}</span>
@@ -299,16 +297,16 @@ const y = (v: number) => T + ((100 - v) * (H - T - B)) / 100;
               >
               <span class="text-xs text-demo-muted">cost</span>
               <span
-                class="block h-2 rounded-r bg-band"
+                class="block h-2 rounded-full bg-action"
                 [style.width.%]="m.share"
                 [style.min-width.px]="3"
                 [attr.title]="m.cost + ' a document'"
               ></span>
             </div>
           }
-          <p class="text-xs text-demo-muted">
+          <p class="border-t border-rule pt-3 text-xs text-demo-muted">
             About {{ models.times }} times the cost per document.
-            <a [href]="models.source" class="text-action hover:underline">Source</a>
+            <a [href]="models.source" class="dp-link">Source</a>
           </p>
         </div>
       </section>
