@@ -35,12 +35,7 @@ const TABS = [
           href="#top"
           class="mr-auto flex items-center gap-2 font-display text-[1.05rem] font-semibold tracking-tight"
         >
-          <span class="grid grid-cols-2 gap-[3px]" aria-hidden="true">
-            <span class="size-[7px] rounded-[2px] bg-ok"></span>
-            <span class="size-[7px] rounded-[2px] bg-doubt"></span>
-            <span class="size-[7px] rounded-[2px] bg-none"></span>
-            <span class="size-[7px] rounded-[2px] bg-bad"></span>
-          </span>
+          <img src="favicon.svg" alt="" width="24" height="24" class="size-6" />
           doc-parser</a
         >
         <div class="hidden gap-6 font-medium text-demo-muted md:flex">
