@@ -28,10 +28,10 @@ const RULES = [
 @Component({
   selector: 'dp-built',
   template: `
-    <div class="rounded-xl bg-band p-5 text-band-text md:p-8">
+    <div class="dp-band p-5 md:p-10">
       <div>
         <figure
-          class="mx-auto max-w-[904px] overflow-x-auto rounded-lg border border-band-line"
+          class="mx-auto max-w-[904px] overflow-x-auto rounded-xl border border-band-line"
           tabindex="0"
           aria-label="Architecture diagram, scrolls sideways on small screens"
         >
@@ -44,18 +44,19 @@ const RULES = [
             alt="The engine: a document goes through intake and classify, OCR when it has no text layer, then the code readers. Fields code could not read go to the AI engines, whose calls are recorded and capped. Code, AI and column-map candidates all go to the resolver and its checks, then to colour from measured rates."
           />
         </figure>
-        <div class="mt-8">
+        <div class="mt-10">
           <ol class="grid gap-x-8 gap-y-6 md:grid-cols-2 lg:grid-cols-4">
             @for (r of rules; track $index) {
-              <li class="grid grid-cols-[1.75rem_1fr] gap-x-2">
-                <span class="font-plex-cond text-lg font-semibold text-band-muted">{{
-                  $index + 1
-                }}</span>
+              <li class="grid grid-cols-[1.75rem_1fr] gap-x-3">
+                <span
+                  class="grid size-7 place-items-center rounded-md bg-station font-plex-cond text-xs font-semibold text-station-lit"
+                  >{{ $index + 1 }}</span
+                >
                 <div>
-                  <p class="text-[1.02rem] leading-relaxed text-station-lit">{{ r.text }}</p>
+                  <p class="text-[0.95rem] leading-relaxed text-station-lit">{{ r.text }}</p>
                   <a
                     [href]="r.link"
-                    class="mt-1 inline-block font-plex-cond text-sm text-band-muted underline-offset-2 hover:text-station-lit hover:underline"
+                    class="mt-1.5 inline-block font-plex-cond text-xs text-band-muted underline-offset-2 hover:text-station-lit hover:underline"
                     >{{ r.where }}</a
                   >
                 </div>
@@ -63,13 +64,13 @@ const RULES = [
             }
           </ol>
           <p
-            class="mt-7 border-t border-band-line pt-4 text-[0.95rem] leading-relaxed text-band-muted"
+            class="mt-8 border-t border-band-line pt-5 text-[0.95rem] leading-relaxed text-band-muted"
           >
             Structured files skip the AI entirely: the transaction export (XML) is read from its own
             structure, with no AI call.
             <button
               type="button"
-              class="ml-1 text-station-lit underline underline-offset-2 hover:no-underline"
+              class="ml-1 font-semibold text-station-lit underline underline-offset-2 hover:no-underline"
               (click)="see.emit({ name: 'transactions-xml', label: 'Transaction export (XML)' })"
             >
               See it read

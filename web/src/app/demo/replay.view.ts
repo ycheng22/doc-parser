@@ -32,7 +32,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
   imports: [DocumentView, FieldDetail],
   host: { class: 'block' },
   template: `
-    <div class="rounded-xl bg-band text-band-text p-4 md:p-6">
+    <div class="dp-band p-4 md:p-6">
       <!-- the engine's stations -->
       <ol
         class="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]"
@@ -40,7 +40,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
       >
         @for (b of beats(); track b.station) {
           <li
-            class="min-w-[4.5rem] flex-1 rounded-md px-2 py-1.5 text-center font-plex-cond text-[12px] font-semibold whitespace-nowrap transition-colors duration-300"
+            class="min-w-[4.5rem] flex-1 rounded-lg px-2 py-2 text-center font-plex-cond text-[11.5px] font-medium tracking-wide whitespace-nowrap transition-colors duration-300"
             [class]="stationClass(b.station, b.used)"
             [title]="b.used ? '' : 'Skipped on this run' + (b.why ? ': ' + b.why : '')"
             [attr.aria-current]="current() === b.station ? 'step' : null"
@@ -51,7 +51,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
       </ol>
 
       <!-- controls -->
-      <div class="mt-3 flex items-center gap-2 text-band-muted">
+      <div class="mt-4 flex items-center gap-2 text-band-muted">
         <button type="button" class="ctl" (click)="restart()" aria-label="Restart the replay">
           ↺
         </button>
@@ -65,16 +65,16 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
           {{ playing() ? '❚❚' : '▶' }}
         </button>
         <button type="button" class="ctl" (click)="step(1)" aria-label="Forward one step">›</button>
-        <div class="ml-2 h-1 flex-1 rounded-full bg-station" aria-hidden="true">
+        <div class="ml-2 h-1.5 flex-1 rounded-full bg-station" aria-hidden="true">
           <div
-            class="h-1 rounded-full bg-station-lit"
+            class="h-1.5 rounded-full bg-station-lit"
             [style.width.%]="(t() / total()) * 100"
           ></div>
         </div>
       </div>
 
-      <div class="mt-4 grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div class="max-h-[34rem] overflow-auto rounded-md bg-white text-ink">
+      <div class="mt-5 grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div class="max-h-[34rem] overflow-auto rounded-xl bg-white text-ink ring-1 ring-white/10">
           <dp-document
             [doc]="sample().doc"
             [pageSrc]="sample().pageSrc"
@@ -91,7 +91,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
             <li class="border-b border-band-line">
               <button
                 type="button"
-                class="grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2 py-2 text-left"
+                class="grid w-full grid-cols-[0.75rem_minmax(0,1fr)_auto] items-baseline gap-x-2.5 rounded-md px-1 py-2.5 text-left hover:bg-white/[0.03]"
                 [attr.aria-expanded]="pinned() === f.field"
                 (click)="pin(f.field)"
               >
@@ -100,12 +100,13 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
                   [class]="coloured() ? dot(f) : 'bg-station-text'"
                 ></span>
                 <span class="min-w-0">
-                  <span class="block text-band-muted text-xs">{{ label(f) }}</span>
+                  <span class="block text-xs text-band-muted">{{ label(f) }}</span>
                   <span class="block font-medium tabular-nums break-words">{{ value(f) }}</span>
                 </span>
-                <span class="text-xs text-band-muted whitespace-nowrap">{{
-                  word(station(f))
-                }}</span>
+                <span
+                  class="font-plex-cond text-[11px] tracking-wide text-band-muted whitespace-nowrap"
+                  >{{ word(station(f)) }}</span
+                >
               </button>
               @if (noteField() === f.field) {
                 @let n = note(f);
@@ -117,7 +118,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
                 </p>
               }
               @if (pinned() === f.field) {
-                <div class="mb-3 ml-5 rounded-md bg-white p-3 text-ink">
+                <div class="mb-3 ml-5 rounded-lg bg-white p-3.5 text-ink">
                   <dp-field-detail [field]="f" [blocks]="sample().blocks" />
                 </div>
               }
@@ -135,7 +136,7 @@ const NEUTRAL_BOX = 'border-station-text bg-station-text/10';
       place-items: center;
       height: 2rem;
       min-width: 2rem;
-      border-radius: 0.375rem;
+      border-radius: 0.5rem;
       background: var(--color-station);
       color: var(--color-station-lit);
     }
