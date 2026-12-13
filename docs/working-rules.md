@@ -88,8 +88,7 @@ changes them. Where a rule came from a phase, the phase is named; the design is
 
 ## Next phases
 
-- **Phase 9, demo page** (phase 8 became engine gaps): the owner picked the flow, one scrolling story with a step-by-step
-  replay inside it. What it does, how it is built, the evidence view, how accurate it is. Ideas the owner liked
-  (not decided): click a field to see its evidence, a "try to break it" gallery of planted problems, an honesty
-  scoreboard, a cost-versus-accuracy ladder, an animated architecture diagram, a replay-at-$0 terminal clip, a
-  recorded app session, a 30-second README.
+- **After phase 9** (no phase planned; the owner decides): candidates from the demo page's known limits are stripping a
+  leading bullet from header-less item labels (both false greens), a receipt layout model or vision-first path for
+  real printed receipts (CORD 34.6%), and asking Gemini for a second reading on values that stay yellow. A re-export
+  of the demo's recorded runs (`scripts/export_demo.py`) follows any engine change the page shows.

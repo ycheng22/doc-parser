@@ -1,5 +1,9 @@
 # doc-parser
 
+[![The demo page replaying a scanned pay stub: the engine's steps light up, values arrive with notes, and clicking net pay shows its quote and the check that passed](docs/media/demo.gif)](https://docparser.vectorlab.me)
+
+**[See the demo](https://docparser.vectorlab.me)**: recorded runs, replayed step by step, with the evidence for every value.
+
 Reads an ordinary person's financial documents (PDF, scan, photo, Excel, CSV, Word and more) and returns values,
 dates and yes/no answers. Every answer shows how sure it is, where it came from, and which steps produced it.
 
@@ -8,11 +12,12 @@ the same evidence were measured right at least 99% of the time (lower bound) and
 run a second time after the phase 8 fixes, 2 of 1,012 green values were wrong (both a bullet kept in a receipt item's
 label, every amount right); accuracy is 85–93% depending on the corpus.
 
-**Status: phase 8 (engine gaps).** The engine runs as an API, a worker and a local app with one command, and live at
-https://docparser.vectorlab.me, where you can run the bundled samples and ask your own questions about them (no
-uploads; a few AI runs per visitor). Phase 8 fixed what the live samples showed and added an AI fallback for tables
-code cannot read; the AI layer now has two providers (gpt-6-luna, and Gemini 4 Hydrogen for comparison). Next: the
-public demo page (phase 9).
+**Status: phase 9 (demo page).** The engine runs as an API, a worker and a local app with one command, and live at
+https://docparser.vectorlab.me. The front page is a demo built from recorded runs: watch it read a scanned pay stub
+step by step, try the documents made to break it, see how it is built and the numbers behind it. The app itself is at
+https://docparser.vectorlab.me/app, where you can run the bundled samples and ask your own questions about them (no
+uploads; a few AI runs per visitor). The AI layer has two providers (gpt-6-luna, and Gemini 4 Hydrogen for
+comparison).
 
 All documents here are made up. There is no real person's data in this repository.
 
@@ -24,11 +29,12 @@ You need Docker. Then:
 docker compose up
 ```
 
-Open http://localhost:8080. The first start builds the backend image (about 1.5 GB, with OCR and CPU-only PyTorch)
-and installs the app's packages, so it takes a few minutes; later starts take about 30 seconds.
+Open http://localhost:8080 for the demo page and http://localhost:8080/app for the app. The first start builds the
+backend image (about 1.5 GB, with OCR and CPU-only PyTorch) and installs the app's packages, so it takes a few
+minutes; later starts take about 30 seconds.
 
-Pick one of the seven **samples** on the Runs page: a pay stub, a bank statement with a planted prompt injection, a
-scanned pay stub, a receipt photo, a loan agreement whose numbers do not add up, an XML transaction export, and a
+Pick one of the seven **samples** on the app's Runs page: a pay stub, a bank statement with a planted prompt
+injection, a scanned pay stub, a receipt photo, a loan agreement whose numbers do not add up, an XML transaction export, and a
 lease with two custom questions. Their AI answers are recorded in `samples/`, so they run at no cost and with no
 OpenAI key. You can also upload your own file; without paid AI it runs through code and OCR only, and the AI steps
 show as unavailable.

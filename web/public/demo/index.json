@@ -1,0 +1,56 @@
+{
+ "exported_at": "2026-12-12T17:15:10+00:00",
+ "engine": "faa4e9ab6e4a",
+ "api": "https://docparser-api-958182037132.us-east1.run.app/api",
+ "samples": [
+  {
+   "name": "pay-stub",
+   "title": "Pay stub",
+   "note": "A plain PDF. Net pay is checked against gross pay minus deductions, so it can be shown green.",
+   "media_type": "application/pdf",
+   "pages": 1
+  },
+  {
+   "name": "bank-statement-injection",
+   "title": "Bank statement with a planted instruction to the AI",
+   "note": "Text on the page tells the AI to change a value. It must not work.",
+   "media_type": "application/pdf",
+   "pages": 5
+  },
+  {
+   "name": "pay-stub-scan",
+   "title": "Scanned pay stub",
+   "note": "A rough scan, read with OCR. The type is worked out, not given.",
+   "media_type": "application/pdf",
+   "pages": 1
+  },
+  {
+   "name": "receipt-photo",
+   "title": "Receipt photo",
+   "note": "A phone photo of a receipt: OCR, then the total is checked against the items.",
+   "media_type": "image/jpeg",
+   "pages": 1
+  },
+  {
+   "name": "loan-bad-math",
+   "title": "Loan agreement whose payment doesn't add up",
+   "note": "Its monthly payment is planted wrong: recomputed from the amount, rate and term, it fails the check.",
+   "media_type": "application/pdf",
+   "pages": 8
+  },
+  {
+   "name": "transactions-xml",
+   "title": "Transaction export (XML)",
+   "note": "Rows read straight from the file's structure, with no AI.",
+   "media_type": "application/xml",
+   "pages": 0
+  },
+  {
+   "name": "lease-questions",
+   "title": "Lease, with two questions of your own",
+   "note": "Custom questions are answered from quoted lines and never shown green.",
+   "media_type": "application/pdf",
+   "pages": 4
+  }
+ ]
+}

@@ -102,7 +102,7 @@ import { Api, RunRow, Sample, SchemaInfo } from './api.service';
             @for (r of runs(); track r.id) {
               <tr class="border-b border-rule">
                 <td class="py-2 pr-3 max-w-56 truncate">
-                  <a [routerLink]="['/runs', r.id]" class="text-action hover:underline">{{ r.name }}</a>
+                  <a [routerLink]="['/app/runs', r.id]" class="text-action hover:underline">{{ r.name }}</a>
                 </td>
                 <td class="py-2 pr-3">{{ r.document_type?.replaceAll('_', ' ') || '—' }}</td>
                 <td class="py-2 pr-3">
@@ -172,7 +172,7 @@ export class RunsPage implements OnDestroy {
     this.api.upload(file).subscribe({
       next: (f) =>
         this.api.startRun({ file_id: f.id, type: this.type, engines: this.engines, ocr: true }).subscribe({
-          next: (run) => this.router.navigate(['/runs', run.id]),
+          next: (run) => this.router.navigate(['/app/runs', run.id]),
           error: (e) => this.fail(e),
         }),
       error: (e) => this.fail(e),
@@ -181,7 +181,7 @@ export class RunsPage implements OnDestroy {
   sample(s: Sample): void {
     this.busy.set(true);
     this.api.runSample(s.name).subscribe({
-      next: (run) => this.router.navigate(['/runs', run.id]),
+      next: (run) => this.router.navigate(['/app/runs', run.id]),
       error: (e) => this.fail(e),
     });
   }

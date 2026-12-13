@@ -337,6 +337,8 @@ split in two: 7 puts the service live, 8 is the demo page. Results: `docs/result
 
 *Phase 8 as built: phase 7's live samples showed gaps a person would not, so the demo moved to phase 9 and phase 8 fixed the engine first (owner's call). Code fixes at the root cause; an AI fallback (`table_ai`) only for tables code still cannot read, every row checked against its cited lines; a `totals_balance` check for bank statements. The test set ran a second time, after fixes found on the development samples: accuracy 90.2% / 85.0% / 92.6% (generated, hard, breadth; phase 5: 84.5 / 83.5 / 84.8), greens 406 / 475 / 131, false greens 0 / 2 / 0. Results: `docs/results/phase-8-engine-gaps.md`. Gemini 4 Hydrogen was added as a second provider beside gpt-6-luna, with its own ledger and an owner-approved budget, and compared on a test sample: `docs/results/model-comparison.md`.*
 
+*Phase 9 as built: the demo page is the front page (`/`) and the app moved to `/app`, old links redirecting. It is built from recorded runs of the seven samples exported from the live API (`scripts/export_demo.py`, `web/public/demo/`) and never calls the API: a step-by-step replay with margin notes, four "try to break it" cards, an archify architecture diagram, the layer chart and the comparisons, known limits and engineering notes; a GIF in the README and a preview image. Results: `docs/results/phase-9-demo-page.md`.*
+
 Until phase 6 the engine is a Python package with a command line. Phases 0–3 are the heart of the project; if time runs short, cut types in phase 4, not phases 0–3 or 5.
 
 Each phase gets its own detailed plan when it starts.

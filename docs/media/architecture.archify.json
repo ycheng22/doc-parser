@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "doc-parser extraction engine",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/ycheng22/doc-parser",
+      "provider": "github",
+      "revision": "26dc5bb56401b3992f55a09fbfa7cc09cb9b2688"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "document", "type": "external", "label": "Document", "sublabel": "PDF, scan, photo, XML, CSV" },
+    { "id": "intake", "type": "backend", "label": "Intake + classify", "sublabel": "file type, then document type",
+      "sources": [
+        { "path": "src/docparser/intake/inspect.py", "line": 82, "label": "inspect" },
+        { "path": "src/docparser/classify/classifier.py", "line": 337, "label": "classify" },
+        { "path": "src/docparser/pipeline.py", "line": 187, "end_line": 196, "label": "read_document" }
+      ] },
+    { "id": "ocr", "type": "backend", "label": "OCR", "sublabel": "scans and photos",
+      "sources": [ { "path": "src/docparser/parsers/base.py", "line": 17, "end_line": 43, "label": "parse with OCR" } ] },
+    { "id": "code", "type": "backend", "label": "Code readers", "sublabel": "native, rules, tables",
+      "sources": [
+        { "path": "src/docparser/engines/native.py", "line": 32, "label": "run_native" },
+        { "path": "src/docparser/engines/rules.py", "line": 95, "label": "rules" },
+        { "path": "src/docparser/engines/tables.py", "line": 236, "label": "read_tables" }
+      ] },
+    { "id": "ai", "type": "cloud", "label": "AI engines", "sublabel": "text quotes, table fallback, vision crops", "emphasis": true,
+      "tag": "only what code missed",
+      "sources": [
+        { "path": "src/docparser/engines/text_ai.py", "line": 86, "label": "text_request" },
+        { "path": "src/docparser/engines/table_ai.py", "line": 185, "label": "add_table_answers" },
+        { "path": "src/docparser/engines/vision_ai.py", "line": 41, "end_line": 138, "label": "vision" }
+      ] },
+    { "id": "colmap", "type": "backend", "label": "Column map", "sublabel": "AI names columns, code reads rows",
+      "sources": [ { "path": "src/docparser/engines/column_map.py", "line": 135, "label": "column map" } ] },
+    { "id": "recordings", "type": "database", "label": "Recordings + ledger", "sublabel": "replay first, spend caps",
+      "sources": [
+        { "path": "src/docparser/ai/recording.py", "line": 53, "label": "RecordingProvider" },
+        { "path": "src/docparser/ai/ledger.py", "line": 23, "label": "Ledger" }
+      ] },
+    { "id": "resolver", "type": "security", "label": "Resolver + checks", "sublabel": "quote on page, sums, balances",
+      "sources": [
+        { "path": "src/docparser/resolve/resolver.py", "line": 147, "label": "resolve" },
+        { "path": "src/docparser/resolve/resolver.py", "line": 91, "label": "evidence_holds" },
+        { "path": "src/docparser/checks/library.py", "line": 202, "end_line": 230, "label": "checks" }
+      ] },
+    { "id": "colour", "type": "backend", "label": "Colour", "sublabel": "green, yellow, red, unread",
+      "tag": "measured rates",
+      "sources": [
+        { "path": "src/docparser/resolve/resolver.py", "line": 268, "label": "color_for" },
+        { "path": "src/docparser/confidence/rates.py", "line": 60, "label": "lower_bound" }
+      ] }
+  ],
+  "connections": [
+    { "id": "doc-in", "from": "document", "to": "intake", "label": "file", "variant": "emphasis" },
+    { "id": "to-ocr", "from": "intake", "to": "ocr", "label": "no text layer", "variant": "dashed" },
+    { "id": "to-code", "from": "intake", "to": "code", "label": "text + layout" },
+    { "id": "ocr-text", "from": "ocr", "to": "code", "label": "OCR words" },
+    { "id": "code-to-ai", "from": "code", "to": "ai", "label": "fields still empty" },
+    { "id": "code-to-colmap", "from": "code", "to": "colmap", "label": "unknown table", "variant": "dashed" },
+    { "id": "ai-recorded", "from": "ai", "to": "recordings", "label": "every call", "variant": "dashed" },
+    { "id": "code-candidates", "from": "code", "to": "resolver", "label": "candidates" },
+    { "id": "ai-candidates", "from": "ai", "to": "resolver", "label": "answers + quotes", "variant": "emphasis" },
+    { "id": "colmap-candidates", "from": "colmap", "to": "resolver", "label": "rows" },
+    { "id": "to-colour", "from": "resolver", "to": "colour", "label": "value + evidence" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Code first", "items": ["Native structure, rules and tables read what they can", "AI only sees what code missed"] },
+    { "dot": "cyan", "title": "AI is checked", "items": ["A text answer must quote the page", "Recordings replay; ledgers cap spend"] },
+    { "dot": "rose", "title": "Colour is earned", "items": ["Green: a check passed and the measured 95% lower bound is at least 99% on 30+ examples"] }
+  ]
+}

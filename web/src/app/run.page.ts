@@ -2,50 +2,25 @@ import { DecimalPipe } from '@angular/common';
 import { Component, OnDestroy, computed, inject, input, signal, effect } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import {
-  Api,
-  Block,
-  COLOUR_WORDS,
-  Colour,
-  FieldResult,
-  REASON_WORDS,
-  Run,
-  RunEvent,
-  STEP_WORDS,
-  SavedDocument,
-  shown,
-} from './api.service';
-
-const ALL_STEPS = ['classify', 'native', 'ocr', 'rules', 'column_map', 'ai_text', 'ai_vision', 'checks'];
-const RULE: Record<Colour, string> = { green: 'bg-ok', yellow: 'bg-doubt', red: 'bg-bad', grey: 'bg-none' };
-const TEXT: Record<Colour, string> = { green: 'text-ok', yellow: 'text-doubt', red: 'text-bad', grey: 'text-none' };
-const BOX: Record<Colour, string> = {
-  green: 'border-ok bg-ok/10',
-  yellow: 'border-doubt bg-doubt/15',
-  red: 'border-bad bg-bad/15',
-  grey: 'border-none bg-none/10',
-};
-
-interface Box {
-  page: number;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
+import { Api, Block, FieldResult, Run, RunEvent, SavedDocument, shown } from './api.service';
+import { DocumentView } from './run-view/document-view';
+import { FieldDetail } from './run-view/field-detail';
+import { Box, RULE, TEXT, colourWord, evidenceBoxes, pathOf, reasonWord } from './run-view/words';
 
 @Component({
   selector: 'app-run',
-  imports: [RouterLink, FormsModule, DecimalPipe],
+  imports: [RouterLink, FormsModule, DecimalPipe, DocumentView, FieldDetail],
   template: `
     @if (run(); as r) {
       <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-        <a routerLink="/" class="text-sm text-action hover:underline">Runs</a>
+        <a routerLink="/app" class="text-sm text-action hover:underline">Runs</a>
         <h1 class="text-2xl font-semibold tracking-tight">{{ r.file?.name }}</h1>
         <p class="text-muted text-sm">
           @if (r.result; as res) {
             {{ res.document_type.replaceAll('_', ' ') }}, {{ res.ms / 1000 | number: '1.1-1' }} s,
-            <span title="What these AI answers cost at OpenAI's list price. Answers replayed from recordings cost nothing; real spend is in the ledger.">
+            <span
+              title="What these AI answers cost at OpenAI's list price. Answers replayed from recordings cost nothing; real spend is in the ledger."
+            >
               AI at list price \${{ res.cost_usd }}
             </span>
           }
@@ -70,7 +45,13 @@ interface Box {
         </div>
         @if (r.state === 'queued' || r.state === 'running') {
           <p class="mt-2 text-sm text-doubt" role="status">
-            {{ r.state === 'queued' ? (r.attempts ? 'Waiting to retry' : 'Waiting for the worker') : 'Reading' }}…
+            {{
+              r.state === 'queued'
+                ? r.attempts
+                  ? 'Waiting to retry'
+                  : 'Waiting for the worker'
+                : 'Reading'
+            }}…
           </p>
         }
         @if (r.state === 'failed') {
@@ -89,34 +70,17 @@ interface Box {
 
       <div class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <!-- the document, with the selected field's evidence marked -->
-        <section aria-label="Document" class="lg:sticky lg:top-4 self-start max-h-[calc(100vh-2rem)] overflow-auto">
-          @if (pages().length) {
-            @for (p of pages(); track p) {
-              <div class="relative mb-4 border border-rule bg-sheet">
-                <img [src]="api.pageUrl(r.file_id, p)" [alt]="'Page ' + p" class="block w-full" />
-                @for (b of boxesOn(p); track $index) {
-                  <div
-                    class="absolute border-2 rounded-sm"
-                    [class]="boxClass()"
-                    [style.left.%]="b.x0 * 100"
-                    [style.top.%]="b.y0 * 100"
-                    [style.width.%]="(b.x1 - b.x0) * 100"
-                    [style.height.%]="(b.y1 - b.y0) * 100"
-                  ></div>
-                }
-              </div>
-            }
-          } @else if (doc(); as d) {
-            <div class="border border-rule bg-sheet p-4 text-sm leading-relaxed">
-              @for (b of visibleBlocks(); track b.id) {
-                <p class="py-0.5 px-1 rounded" [class]="marked().has(b.id) ? boxClass() + ' border' : ''">
-                  {{ b.text }}
-                </p>
-              }
-            </div>
-          } @else {
-            <p class="text-sm text-muted">The document appears here once it has been read.</p>
-          }
+        <section
+          aria-label="Document"
+          class="lg:sticky lg:top-4 self-start max-h-[calc(100vh-2rem)] overflow-auto"
+        >
+          <dp-document
+            [doc]="doc()"
+            [pageSrc]="pageSrc"
+            [boxes]="boxes()"
+            [marked]="marked()"
+            [colour]="current()?.color ?? null"
+          />
         </section>
 
         <!-- the fields -->
@@ -135,13 +99,19 @@ interface Box {
                     <span class="min-w-0 flex-1">
                       <span class="flex flex-wrap items-baseline gap-x-3">
                         <span class="text-sm text-muted">{{ label(f) }}</span>
-                        <span class="ml-auto text-sm font-medium" [class]="text(f)">{{ colourWord(f) }}</span>
+                        <span class="ml-auto text-sm font-medium" [class]="text(f)">{{
+                          colourWord(f)
+                        }}</span>
                       </span>
                       <span class="block text-lg font-medium break-words">{{ value(f) }}</span>
-                      <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                      <span
+                        class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
+                      >
                         @if (f.confidence) {
-                          <span>at least {{ f.confidence.rate * 100 | number: '1.0-1' }}% right, on
-                            {{ f.confidence.support }} measured values</span>
+                          <span
+                            >at least {{ f.confidence.rate * 100 | number: '1.0-1' }}% right, on
+                            {{ f.confidence.support }} measured values</span
+                          >
                         } @else if (f.reason) {
                           <span>{{ reason(f) }}</span>
                         }
@@ -151,7 +121,13 @@ interface Box {
                         @for (s of path(f); track s.step) {
                           <span
                             class="rounded-sm border px-1.5 py-0.5 text-[11px] leading-none"
-                            [class]="s.status === 'used' ? 'border-ink text-ink' : s.status === 'failed' ? 'border-bad text-bad' : 'border-rule text-muted/60 border-dashed'"
+                            [class]="
+                              s.status === 'used'
+                                ? 'border-ink text-ink'
+                                : s.status === 'failed'
+                                  ? 'border-bad text-bad'
+                                  : 'border-rule text-muted/60 border-dashed'
+                            "
                             [title]="s.detail || s.status"
                             >{{ s.word }}</span
                           >
@@ -160,47 +136,8 @@ interface Box {
                     </span>
                   </button>
                   @if (selected() === f.field) {
-                    <div class="pb-4 pl-4.5 text-sm space-y-3">
-                      @if (f.evidence.length) {
-                        <div>
-                          <p class="text-muted">Evidence</p>
-                          @for (e of f.evidence; track $index) {
-                            <blockquote class="mt-1 border-l-2 border-rule pl-3">{{ e.quote || quoteOf(e.block_ids) }}</blockquote>
-                          }
-                        </div>
-                      }
-                      @if (f.checks.length) {
-                        <div>
-                          <p class="text-muted">Checks</p>
-                          @for (c of f.checks; track $index) {
-                            <p [class]="c.passed ? 'text-ok' : c.warn ? 'text-doubt' : 'text-bad'">
-                              {{ c.passed ? 'Passed' : c.warn ? 'Not checked' : 'Failed' }}: {{ c.detail }}
-                            </p>
-                          }
-                        </div>
-                      }
-                      <div>
-                        <p class="text-muted">Every reading</p>
-                        <table class="mt-1 w-full">
-                          @for (c of f.candidates; track $index) {
-                            <tr class="align-top" [class.text-muted]="c.rejected_reason">
-                              <td class="pr-3 whitespace-nowrap">{{ step(c.engine) }}</td>
-                              <td class="pr-3 break-all">{{ show(c.value) }}</td>
-                              <td>{{ c.rejected_reason ? 'set aside: ' + c.rejected_reason : 'kept' }}</td>
-                            </tr>
-                          } @empty {
-                            <tr><td class="text-muted">No engine found a reading.</td></tr>
-                          }
-                        </table>
-                      </div>
-                      <div>
-                        <p class="text-muted">Path</p>
-                        @for (s of f.path; track $index) {
-                          <p>
-                            <span class="font-medium">{{ step(s.step) }}</span>, {{ s.status }}{{ s.detail ? ': ' + s.detail : '' }}
-                          </p>
-                        }
-                      </div>
+                    <div class="pb-4 pl-4.5 text-sm">
+                      <dp-field-detail [field]="f" [blocks]="blockById()" />
                     </div>
                   }
                 </li>
@@ -208,8 +145,12 @@ interface Box {
             </ul>
 
             <form class="mt-6" (ngSubmit)="ask()">
-              <label class="block font-medium" for="question">Ask your own question about this document</label>
-              <p class="text-sm text-muted">Answered by text AI from quoted lines, and never shown green.</p>
+              <label class="block font-medium" for="question"
+                >Ask your own question about this document</label
+              >
+              <p class="text-sm text-muted">
+                Answered by text AI from quoted lines, and never shown green.
+              </p>
               <div class="mt-2 flex flex-wrap gap-2">
                 <input
                   id="question"
@@ -219,7 +160,12 @@ interface Box {
                   class="min-w-0 flex-1 rounded border border-rule bg-sheet px-3 py-2"
                   placeholder="Is there a late fee?"
                 />
-                <select name="as" [(ngModel)]="answerAs" class="rounded border border-rule bg-sheet px-2" aria-label="Answer type">
+                <select
+                  name="as"
+                  [(ngModel)]="answerAs"
+                  class="rounded border border-rule bg-sheet px-2"
+                  aria-label="Answer type"
+                >
                   <option value="auto">Any answer</option>
                   <option value="yes_no">Yes or no</option>
                   <option value="date">A date</option>
@@ -243,7 +189,9 @@ interface Box {
         </section>
       </div>
     } @else if (missing()) {
-      <p>No run with this id. <a routerLink="/" class="text-action underline">Back to runs</a></p>
+      <p>
+        No run with this id. <a routerLink="/app" class="text-action underline">Back to runs</a>
+      </p>
     }
   `,
 })
@@ -266,28 +214,15 @@ export class RunPage implements OnDestroy {
   }
 
   readonly fields = computed(() => Object.values(this.run()?.result?.fields ?? {}));
-  readonly pages = computed(() => {
-    const d = this.doc();
-    if (!d || !(d.media_type === 'application/pdf' || d.media_type.startsWith('image/'))) return [];
-    return Array.from({ length: d.pages }, (_, i) => i + 1);
-  });
-  readonly visibleBlocks = computed(() => (this.doc()?.blocks ?? []).filter((b) => !b.hidden));
-  readonly blockById = computed(() => new Map((this.doc()?.blocks ?? []).map((b) => [b.id, b] as [string, Block])));
+  readonly blockById = computed(
+    () => new Map((this.doc()?.blocks ?? []).map((b) => [b.id, b] as [string, Block])),
+  );
   readonly current = computed(() => this.fields().find((f) => f.field === this.selected()) ?? null);
-  readonly marked = computed(() => new Set((this.current()?.evidence ?? []).flatMap((e) => e.block_ids)));
-  readonly boxes = computed<Box[]>(() => {
-    const f = this.current();
-    if (!f) return [];
-    const out: Box[] = [];
-    for (const e of f.evidence) {
-      if (e.location?.kind === 'page_box') out.push(e.location as Box);
-      for (const id of e.block_ids) {
-        const loc = this.blockById().get(id)?.location;
-        if (loc?.kind === 'page_box') out.push(loc as Box);
-      }
-    }
-    return out;
-  });
+  readonly marked = computed(
+    () => new Set((this.current()?.evidence ?? []).flatMap((e) => e.block_ids)),
+  );
+  readonly boxes = computed<Box[]>(() => evidenceBoxes(this.current(), this.blockById()));
+  readonly pageSrc = (page: number) => this.api.pageUrl(this.run()?.file_id ?? '', page);
   readonly segments = computed(() => {
     const events = this.run()?.events ?? [];
     const steps = new Map<string, RunEvent>();
@@ -333,7 +268,9 @@ export class RunPage implements OnDestroy {
     this.stream = source;
     source.onmessage = (m) => {
       const e = JSON.parse(m.data) as RunEvent;
-      this.run.update((r) => (r ? { ...r, state: 'running', events: [...r.events.filter((x) => x.id !== e.id), e] } : r));
+      this.run.update((r) =>
+        r ? { ...r, state: 'running', events: [...r.events.filter((x) => x.id !== e.id), e] } : r,
+      );
       if (e.step === 'read' && e.kind !== 'started') this.loadDocument(this.run()!);
     };
     source.addEventListener('end', () => {
@@ -372,13 +309,6 @@ export class RunPage implements OnDestroy {
   select(name: string): void {
     this.selected.set(this.selected() === name ? null : name);
   }
-  boxesOn(page: number): Box[] {
-    return this.boxes().filter((b) => b.page === page);
-  }
-  boxClass(): string {
-    const c = this.current()?.color;
-    return c ? BOX[c] : BOX.grey;
-  }
   rule(f: FieldResult): string {
     return RULE[f.color ?? 'grey'];
   }
@@ -386,10 +316,10 @@ export class RunPage implements OnDestroy {
     return TEXT[f.color ?? 'grey'];
   }
   colourWord(f: FieldResult): string {
-    return COLOUR_WORDS[f.color ?? 'grey'];
+    return colourWord(f.color);
   }
   reason(f: FieldResult): string {
-    return f.reason ? (REASON_WORDS[f.reason] ?? f.reason) : '';
+    return reasonWord(f.reason);
   }
   label(f: FieldResult): string {
     const q = this.run()?.questions.find((x) => `q${x.position}` === f.field);
@@ -398,21 +328,8 @@ export class RunPage implements OnDestroy {
   value(f: FieldResult): string {
     return shown(f.value);
   }
-  show(v: unknown): string {
-    return shown(v);
-  }
-  step(name: string): string {
-    return STEP_WORDS[name] ?? name.replaceAll('_', ' ');
-  }
-  path(f: FieldResult): { step: string; word: string; status: string; detail: string | null }[] {
-    const byStep = new Map(f.path.map((s) => [s.step, s]));
-    return ALL_STEPS.map((step) => {
-      const s = byStep.get(step);
-      return { step, word: this.step(step), status: s?.status ?? 'skipped', detail: s?.detail ?? null };
-    });
-  }
-  quoteOf(ids: string[]): string {
-    return ids.map((id) => this.blockById().get(id)?.text ?? '').filter(Boolean).join(' … ') || '(no quote)';
+  path(f: FieldResult) {
+    return pathOf(f);
   }
   ask(): void {
     const r = this.run();
@@ -421,7 +338,7 @@ export class RunPage implements OnDestroy {
     this.api.ask(r.id, [{ text: this.question.trim(), as: this.answerAs }]).subscribe({
       next: (next) => {
         this.question = '';
-        this.router.navigate(['/runs', next.id]);
+        this.router.navigate(['/app/runs', next.id]);
       },
       error: (e) => this.askError.set(e.error?.detail ?? 'The question could not be sent.'),
     });

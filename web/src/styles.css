@@ -13,6 +13,20 @@
   --color-doubt: #a86b0c;
   --color-bad: #b4372f;
   --color-none: #6e7a86;
+  /* the demo page (look B, the inspection line) */
+  --font-plex: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-plex-cond: 'IBM Plex Sans Condensed', 'IBM Plex Sans', ui-sans-serif, sans-serif;
+  --font-note: 'Source Serif 4', ui-serif, Georgia, serif;
+  --color-demo-page: #fbfcfd;
+  --color-demo-ink: #102031;
+  --color-demo-muted: #4d5c6b;
+  --color-band: #13283d;
+  --color-band-line: #284762;
+  --color-band-text: #d9e4ee;
+  --color-band-muted: #8fa7bc;
+  --color-station: #1d3a56;
+  --color-station-text: #7f97ad;
+  --color-station-lit: #e9f0f6;
 }
 
 html {
