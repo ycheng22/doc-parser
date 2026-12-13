@@ -56,7 +56,7 @@ changes them. Where a rule came from a phase, the phase is named; the design is
   never look like success. Custom questions, drafted schemas and AI-picked types are at most yellow.
 - `config/rates.json` is tied to a fingerprint (versions, engine code hash, prompt text hash, schema content hashes).
   Changing any of them turns green off until the rates are rebuilt by replay (`docparser calibrate`).
-- The model is OpenAI `gpt-6-luna` for text and vision. If Gemini is ever added, the owner wants the "Hydrogen" model.
+- The default model is Google `gemini-4-hydrogen` (key: `GEME_API_KEY`) for text and vision, since 2026-12-13. OpenAI `gpt-6-luna` stays supported via `--model` / `DOCPARSER_MODEL`. Recordings and calibrated rates are per model: Gemini needs its own recordings and a `docparser calibrate` before any value turns green.
 - No local Claude agent provider (dropped in phase 6).
 - Prompt injection in documents must fail; the bank-statement sample carries one.
 

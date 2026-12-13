@@ -23,7 +23,7 @@ class Settings(BaseModel):
     stores: Literal["file", "postgres"] = "file"
     repo_schemas: Path = ROOT / "schemas"
     samples: Path = ROOT / "samples"
-    model: str = "gpt-6-luna"
+    model: str = "gemini-4-hydrogen"
     lease_seconds: int = 300
     # public mode (the live demo): no uploads or approvals, a per-address limit and a daily cap on AI runs
     public: bool = False

@@ -8,6 +8,7 @@ from decimal import Decimal
 from psycopg.types.json import Jsonb
 
 from docparser.ai.ledger import OPENAI_CAP_USD, Ledger
+from docparser.ai.providers import GEMINI_CAP_USD, vendor
 from docparser.ai.recording import FileRecordings, RecordingStore
 from docparser.ai.types import BudgetExceeded
 from docparser.service.settings import Settings
@@ -85,8 +86,11 @@ class PgRecordings:
 
 def make_ledger(s: Settings) -> Ledger | PgLedger:
     """The ceiling is a ledger total, shared by every process that reads the same ledger."""
-    cap = min(OPENAI_CAP_USD, s.ceiling_usd)
-    return PgLedger(cap) if s.stores == "postgres" else Ledger(s.home / "ledger.jsonl", cap=cap)
+    gemini = vendor(s.model) == "gemini"
+    cap = min(GEMINI_CAP_USD if gemini else OPENAI_CAP_USD, s.ceiling_usd)
+    if s.stores == "postgres":
+        return PgLedger(cap)
+    return Ledger(s.home / ("ledger-gemini.jsonl" if gemini else "ledger.jsonl"), cap=cap)
 
 
 def make_recordings(s: Settings) -> RecordingStore:

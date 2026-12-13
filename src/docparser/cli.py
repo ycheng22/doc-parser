@@ -180,7 +180,7 @@ def evaluate(
     only_in: Path | None = None,
     only_files: Path | None = None,
     provider: str = "replay",
-    model: str = "gpt-6-luna",
+    model: str = "gemini-4-hydrogen",
     yes: bool = False,
     classify: bool = typer.Option(
         False, "--classify", help="Classify each document instead of giving its type"
@@ -434,7 +434,7 @@ def run(
     ocr: bool = typer.Option(True, "--ocr/--no-ocr", help="Read scans and photos with OCR"),
     ai: str | None = typer.Option(None, "--ai", help="text or vision: add the AI engines"),
     provider: str = "replay",
-    model: str = "gpt-6-luna",
+    model: str = "gemini-4-hydrogen",
     ask: list[str] = typer.Option(
         [], "--ask", help="Your own question about the document (repeatable); needs --ai"
     ),
@@ -673,7 +673,7 @@ def baseline(
     split: str = "dev",
     per_cell: int | None = None,
     limit: int | None = None,
-    model: str = "gpt-6-luna",
+    model: str = "gemini-4-hydrogen",
     out: Path = Path("runs/baseline"),
     dry_run: bool = False,
     yes: bool = False,
@@ -682,8 +682,8 @@ def baseline(
     """Measure AI on every page. Recorded answers are free; new ones cost money."""
     from dotenv import load_dotenv
 
-    from docparser.ai.ledger import CONFIRM_ABOVE_USD, Ledger
-    from docparser.ai.openai_provider import OpenAIProvider
+    from docparser.ai.ledger import CONFIRM_ABOVE_USD
+    from docparser.ai.providers import ledger_for, vendor
     from docparser.ai.recording import RecordingProvider
     from docparser.ai.types import BudgetExceeded
     from docparser.baseline.measure import choose, estimate, measure
@@ -697,11 +697,18 @@ def baseline(
         return
     if worst > CONFIRM_ABOVE_USD and not yes:
         typer.confirm("Spend up to this much?", abort=True)
-    ledger = Ledger()
+    ledger = ledger_for(model)
     inner = None
     if fresh:
         load_dotenv()
-        inner = OpenAIProvider(ledger)
+        if vendor(model) == "gemini":
+            from docparser.ai.gemini_provider import GeminiProvider
+
+            inner = GeminiProvider(ledger)
+        else:
+            from docparser.ai.openai_provider import OpenAIProvider
+
+            inner = OpenAIProvider(ledger)
     try:
         header = {"corpus": corpus.as_posix(), "split": split}
         report = measure(corpus, truths, schemas, RecordingProvider(inner), model, out, header, repeats)

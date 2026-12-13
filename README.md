@@ -16,8 +16,8 @@ label, every amount right); accuracy is 85–93% depending on the corpus.
 https://docparser.vectorlab.me. The front page is a demo built from recorded runs: watch it read a scanned pay stub
 step by step, try the documents made to break it, see how it is built and the numbers behind it. The app itself is at
 https://docparser.vectorlab.me/app, where you can run the bundled samples and ask your own questions about them (no
-uploads; a few AI runs per visitor). The AI layer has two providers (gpt-6-luna, and Gemini 4 Hydrogen for
-comparison).
+uploads; a few AI runs per visitor). The AI layer has two providers; the default model is Gemini 4 Hydrogen, with gpt-6-luna
+still supported.
 
 All documents here are made up. There is no real person's data in this repository.
 
@@ -44,9 +44,11 @@ Everything binds to localhost. Data stays in Docker volumes (`docker compose dow
 
 ## Paid AI (optional)
 
-Copy `.env.example` to `.env`, set `OPENAI_API_KEY`, and set `DOCPARSER_PAID_AI=on`. Answers the recordings do not
-have are then sent to OpenAI (`gpt-6-luna`) and recorded, so nothing is paid for twice. A new document costs about
-$0.0002 to $0.0005; a custom question about $0.0001.
+Copy `.env.example` to `.env`, set `GEME_API_KEY`, and set `DOCPARSER_PAID_AI=on`. Answers the recordings do not
+have are then sent to Gemini (`gemini-4-hydrogen`, the default; `DOCPARSER_MODEL=gpt-6-luna` with `OPENAI_API_KEY`
+switches to OpenAI) and recorded, so nothing is paid for twice. Recordings are per model, so the bundled samples
+(recorded with gpt-6-luna) replay only under that model until Gemini runs are recorded. A new Gemini document is
+capped at $0.10 (gpt-6-luna: $0.002).
 
 Spending stops at `DOCPARSER_SERVICE_CEILING_USD` (default $0.05), a total over the whole ledger, and at a hard cap of
 $4.50. No prompt asks before the service spends, so these caps are the guard; use a separate OpenAI project with a
